@@ -1532,11 +1532,10 @@ function openComposer(){
     let content=text,uploadedMediaUrl='';
     if(original){
      if(!['image/jpeg','image/png','image/gif','image/webp','video/mp4','video/webm','video/quicktime'].includes(original.type))throw Error('Format non pris en charge.');
-     if(original.size>50*1024*1024)throw Error('Le fichier dépasse 50 Mo.');
+     if(original.size>50*1024*1024)throw Error('Ce fichier pèse '+olFmtMB(original.size)+' : maximum 50 Mo.');
      if(original.type.startsWith('video/')){
-      const v=document.createElement('video');v.preload='metadata';
-      const d=await new Promise(resolve=>{v.onloadedmetadata=()=>resolve(v.duration);v.onerror=()=>resolve(Infinity);v.src=localPreview;});
-      if(!Number.isFinite(d)||d>180.5)throw Error('La vidéo doit durer 3 minutes maximum.');
+      const d=await olVideoSeconds(original);
+      if(d!==null&&d>180.5)throw Error('Cette vidéo dure '+olFmtDuration(d)+' : maximum 3 minutes.');
      }
      const path=`${state.user.id}/${Date.now()}-${crypto.randomUUID()}.${uploadFile.name.split('.').pop().toLowerCase()}`;
      const {error}=await state.client.storage.from('otakulink-media').upload(path,uploadFile,{cacheControl:'3600',upsert:false,contentType:uploadFile.type});
@@ -1545,12 +1544,12 @@ function openComposer(){
      if(!uploadedMediaUrl)throw Error('Média envoyé, mais URL publique introuvable.');
      content+=`${content?'\n\n':''}[[media:${uploadFile.type.startsWith('video/')?'video':'image'}:${uploadedMediaUrl}]]`;
     }
-    const {error}=await state.client.from('posts').insert({auteur:state.user.id,texte:content,categorie:'general'});
+    const {data:created,error}=await state.client.from('posts').insert({auteur:state.user.id,texte:content,categorie:'general'}).select('id,auteur,texte,categorie,created_at').single();
     if(error)throw Error('Publication impossible : '+error.message);
-    if(pending.isConnected){pending.querySelector('.pending-status').textContent='✓ Publication envoyée';pending.querySelector('.pending-status').style.color='var(--green)';pending.querySelector('small').textContent='À l’instant · Publié';if(original){const media=pending.querySelector('img,video');if(media&&uploadedMediaUrl)media.src=uploadedMediaUrl;}}
+    olPostPublished(pending,created);
+    if(localPreview)setTimeout(()=>URL.revokeObjectURL(localPreview),1500);
     toast('Publication publiée.');
    }catch(err){if(pending.isConnected){pending.querySelector('.pending-status').textContent='⚠️ Échec : '+(err.message||'Publication impossible');pending.querySelector('.pending-status').style.color='#ff7a88';}toast(err.message||'Publication impossible.');}
-   finally{if(localPreview)URL.revokeObjectURL(localPreview);}
   })();
  };
 }
@@ -1742,14 +1741,82 @@ create policy "story_views insert own" on public.story_views for insert to authe
 create policy "story_views read owner or viewer" on public.story_views for select to authenticated using (auth.uid() = viewer or exists (select 1 from public.stories s where s.id = story_id and s.auteur = auth.uid()));
 `;
 
+/* ===== Vidéos : durée fiable + publication instantanée ===== */
+function olFmtDuration(sec){const t=Math.round(sec),m=Math.floor(t/60),r=t%60;return m?`${m} min ${String(r).padStart(2,'0')} s`:`${r} s`;}
+function olFmtMB(bytes){return (bytes/1048576).toFixed(bytes>=10485760?0:1).replace('.',',')+' Mo';}
+/* Lit la durée directement dans un fichier MP4 / MOV (boîte « mvhd »), sans que le navigateur ait besoin de décoder la vidéo. */
+async function olMp4Seconds(file){
+  let off=0;const size=file.size;
+  for(let n=0;n<64&&off+8<=size;n++){
+    const head=new DataView(await file.slice(off,off+16).arrayBuffer());
+    let len=head.getUint32(0),hdr=8;
+    const type=String.fromCharCode(head.getUint8(4),head.getUint8(5),head.getUint8(6),head.getUint8(7));
+    if(len===1){len=head.getUint32(8)*4294967296+head.getUint32(12);hdr=16;}
+    else if(len===0)len=size-off;
+    if(len<hdr)return null;
+    if(type==='moov'){
+      const end=Math.min(off+len,off+hdr+8*1048576);
+      const buf=await file.slice(off+hdr,end).arrayBuffer();const dv=new DataView(buf);
+      let p=0;
+      while(p+8<=buf.byteLength){
+        const l=dv.getUint32(p),t=String.fromCharCode(dv.getUint8(p+4),dv.getUint8(p+5),dv.getUint8(p+6),dv.getUint8(p+7));
+        if(t==='mvhd'){
+          const ver=dv.getUint8(p+8);
+          const ts=ver===1?dv.getUint32(p+28):dv.getUint32(p+20);
+          const dur=ver===1?dv.getUint32(p+32)*4294967296+dv.getUint32(p+36):dv.getUint32(p+24);
+          return ts>0?dur/ts:null;
+        }
+        if(l<8)break;
+        p+=l;
+      }
+      return null;
+    }
+    off+=len;
+  }
+  return null;
+}
+/* Durée d'une vidéo en secondes, ou null si on ne peut pas la connaître (dans ce cas on n'invente pas un refus). */
+async function olVideoSeconds(file){
+  const viaVideo=await new Promise(resolve=>{
+    let done=false,u=null,timer=null;
+    const v=document.createElement('video');v.preload='metadata';v.muted=true;
+    const end=val=>{if(done)return;done=true;clearTimeout(timer);try{v.removeAttribute('src');v.load();}catch(_){}if(u)URL.revokeObjectURL(u);resolve(val);};
+    timer=setTimeout(()=>end(null),6000);
+    v.onloadedmetadata=()=>{
+      if(Number.isFinite(v.duration)&&v.duration>0)return end(v.duration);
+      v.onseeked=v.ontimeupdate=()=>{if(Number.isFinite(v.duration)&&v.duration>0)end(v.duration);};
+      try{v.currentTime=1e101;}catch(_){end(null);}
+    };
+    v.onerror=()=>end(null);
+    u=URL.createObjectURL(file);v.src=u;
+  });
+  if(viaVideo!==null)return viaVideo;
+  try{return await olMp4Seconds(file);}catch(_){return null;}
+}
+function olPostCardHTML(p){
+  const content=postTextAndImage(p.texte);
+  const me=(state.users||[]).find(u=>u.id===p.auteur)||state.profile||{id:p.auteur,pseudo:'Moi'};
+  return `<div class="card"><div class="post-head"><button type="button" class="profile-link" data-profile="${p.auteur}" aria-label="Voir le profil">${avatar(me,'sm')}</button><div><b><button type="button" class="profile-link" data-profile="${p.auteur}">${esc(me.pseudo||'Membre')}</button></b><small>${fmtDate(p.created_at)}</small></div></div><p>${esc(content.text)}</p>${content.url?(content.kind==='video'?`<video class="post-media" src="${esc(content.url)}" controls playsinline preload="metadata"></video>`:`<img class="post-media" src="${esc(content.url)}" alt="Image de publication" loading="lazy" referrerpolicy="no-referrer">`):''}<div class="post-actions" style="margin-top:12px"><button data-like="${p.id}">🤍 0</button><button data-toggle-comments="${p.id}">💬 0</button><span class="sp"></span><button data-delete-post="${p.id}" aria-label="Supprimer">🗑️</button></div><div class="comment-list" id="comments-${p.id}" hidden><form class="comment-form" data-comment-form="${p.id}"><input name="texte" maxlength="500" placeholder="Écrire un commentaire…" required><button class="btn sm">Envoyer</button></form></div></div>`;
+}
+function olPostPublished(pending,p){
+  try{
+    state.posts=[p,...(state.posts||[]).filter(x=>x.id!==p.id)];
+    if(state.routeCache){state.routeCache.communaute=0;state.routeCache.profil=0;}
+    if(pending&&pending.isConnected){
+      const holder=document.createElement('div');holder.innerHTML=olPostCardHTML(p);
+      const card=holder.firstElementChild;
+      if(card)pending.replaceWith(card);
+    }
+  }catch(e){console.warn('Affichage direct impossible :',e);}
+}
 async function uploadOtakuFile(file, folder='media') {
  if(!file) return '';
- if(file.size>50*1024*1024) throw new Error('Le fichier dépasse 50 Mo.');
+ if(file.size>50*1024*1024) throw new Error('Ce fichier pèse '+olFmtMB(file.size)+' : maximum 50 Mo.');
  const allowed=['image/jpeg','image/png','image/gif','image/webp','video/mp4','video/webm','video/quicktime'];
  if(!allowed.includes(file.type)) throw new Error('Format de fichier non pris en charge.');
  if(file.type.startsWith('video/')){
-  const v=document.createElement('video');v.preload='metadata';const duration=await new Promise(resolve=>{v.onloadedmetadata=()=>resolve(v.duration);v.onerror=()=>resolve(Infinity);v.src=URL.createObjectURL(file);});
-  if(!Number.isFinite(duration)||duration>180.5) throw new Error('La vidéo doit durer 3 minutes maximum.');
+  const duration=await olVideoSeconds(file);
+  if(duration!==null&&duration>180.5) throw new Error('Cette vidéo dure '+olFmtDuration(duration)+' : maximum 3 minutes.');
  }
  const ext=(file.name.split('.').pop()||'bin').toLowerCase().replace(/[^a-z0-9]/g,'');
  const path=`${state.user.id}/${folder}/${Date.now()}-${crypto.randomUUID()}.${ext}`;
