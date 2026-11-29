@@ -506,7 +506,7 @@ html,body{width:100%;max-width:100%;overflow-x:hidden}
 #s-otakuplus .op-poster b{font-size:13px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 #s-otakuplus .op-poster small{color:var(--muted);font-size:11px;min-height:14px}
 #s-otakuplus .op-poster .acts{display:flex;gap:6px}
-#s-otakuplus .op-poster .acts button{flex:1;padding:7px 0;border-radius:10px;border:1px solid var(--line);background:rgba(15,27,66,.8);font-size:15px}
+#s-otakuplus .op-poster .acts button{flex:1;min-width:0;padding:7px 0;border-radius:10px;border:1px solid var(--line);background:rgba(15,27,66,.8);font-size:15px}.op-poster .acts button[data-op-trailer]{background:rgba(220,38,38,.28);border-color:rgba(248,113,113,.55)}
 </style>
 <style id="otaku-presence-read">
 .av{overflow:visible!important}
@@ -2472,7 +2472,7 @@ const opMonthFmt=new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'});
 function opPoster(x,tag,saved,kind){kind=kind||'Manga';
   const d=x.from?new Date(x.from):null,ok=d&&!isNaN(d);
   const when=ok?(tag==='soon'?'Prévu : ':'')+opMonthFmt.format(d):'';
-  return `<div class="op-poster"><div class="cover"><img src="${esc(x.image)}" alt="" loading="lazy" onerror="var p=this.closest('.op-poster');if(p)p.remove()"><span class="tag-new${tag==='soon'?' soon':''}">${tag==='soon'?'BIENTÔT':'NOUVEAU'}</span></div><b>${esc(x.title)}</b><small>${esc(when)}</small><div class="acts"><button type="button" aria-label="${saved?'Retirer de ma liste':'Ajouter à ma liste'}" data-op-fav="${esc(x.id)}" data-op-title="${esc(x.title)}" data-op-image="${esc(x.image)}" data-op-kind="${kind}" data-op-year="${esc(x.year)}" data-op-score="${esc(x.score)}" data-op-yt="" data-op-synopsis="${esc((x.synopsis||'').slice(0,500))}">${saved?'✓':'＋'}</button><button type="button" aria-label="${kind==='Anime'?'Où regarder':'Où lire'}" data-op-where="1" data-op-kind="${kind}" data-op-title="${esc(x.title)}">${kind==='Anime'?'📺':'📖'}</button></div></div>`;
+  return `<div class="op-poster"><div class="cover"><img src="${esc(x.image)}" alt="" loading="lazy" onerror="var p=this.closest('.op-poster');if(p)p.remove()"><span class="tag-new${tag==='soon'?' soon':''}">${tag==='soon'?'BIENTÔT':'NOUVEAU'}</span></div><b>${esc(x.title)}</b><small>${esc(when)}</small><div class="acts">${kind==='Anime'?`<button type="button" aria-label="Bande-annonce" data-op-trailer="1" data-op-id="${esc(x.id)}" data-op-yt="${esc(x.trailer||'')}" data-op-title="${esc(x.title)}">▶</button>`:''}<button type="button" aria-label="${saved?'Retirer de ma liste':'Ajouter à ma liste'}" data-op-fav="${esc(x.id)}" data-op-title="${esc(x.title)}" data-op-image="${esc(x.image)}" data-op-kind="${kind}" data-op-year="${esc(x.year)}" data-op-score="${esc(x.score)}" data-op-yt="${esc(x.trailer||'')}" data-op-synopsis="${esc((x.synopsis||'').slice(0,500))}">${saved?'✓':'＋'}</button><button type="button" aria-label="${kind==='Anime'?'Où regarder':'Où lire'}" data-op-where="1" data-op-kind="${kind}" data-op-title="${esc(x.title)}">${kind==='Anime'?'📺':'📖'}</button></div></div>`;
 }
 function opPaintNewManga(){
   const host=$('#op-new-manga');if(!host)return;
@@ -2490,7 +2490,7 @@ async function opLoadNewManga(){
   const usable=r=>r.image&&!/questionmark/i.test(r.image);
   const iso=days=>new Date(Date.now()-days*864e5).toISOString().slice(0,10);
   const recent=days=>get(`https://api.tenrai.org/v1/manga?status=publishing&type=manga&start_date=${iso(days)}&order_by=members&sort=desc&limit=20&page=${1+olRand(3)}&sfw=true`);
-  const upcoming=get('https://api.tenrai.org/v1/top/manga?filter=upcoming&limit=15&page=${1+olRand(2)}&sfw=true');
+  const upcoming=get(`https://api.tenrai.org/v1/top/manga?filter=upcoming&limit=15&page=${1+olRand(2)}&sfw=true`);
   let [a,soon]=await Promise.all([recent(120),upcoming]);
   const seen=new Set(),now=Date.now();
   const clean=(arr,future)=>arr.map(norm).filter(r=>usable(r)&&!seen.has(r.id)&&(future||!r.from||new Date(r.from)<=now)&&seen.add(r.id));
@@ -2514,11 +2514,11 @@ async function opLoadNewAnime(){
   if(Date.now()-opNewAnimeCache.t<1800000&&(opNewAnimeCache.fresh.length||opNewAnimeCache.soon.length)){opPaintNewAnime();return;}
   $('#op-new-anime').innerHTML='<small style="display:block;color:var(--muted);margin:8px 0">Chargement des nouveautés anime…</small>';
   const get=async url=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),10000);try{const r=await fetch(url,{signal:c.signal});if(!r.ok)return [];const j=await r.json();return j.data||[];}catch(_){return [];}finally{clearTimeout(t);}};
-  const norm=x=>({id:String(x.mal_id),title:x.title||x.title_english||'Sans titre',image:x.images?.jpg?.large_image_url||x.images?.jpg?.image_url||'',year:x.year||x.aired?.from?.slice(0,4)||'',score:x.score||'—',synopsis:x.synopsis||'',from:x.aired?.from||''});
+  const norm=x=>({id:String(x.mal_id),title:x.title||x.title_english||'Sans titre',image:x.images?.jpg?.large_image_url||x.images?.jpg?.image_url||'',year:x.year||x.aired?.from?.slice(0,4)||'',score:x.score||'—',synopsis:x.synopsis||'',from:x.aired?.from||'',trailer:opYtId(x)});
   const usable=r=>r.image&&!/questionmark/i.test(r.image);
   const iso=days=>new Date(Date.now()-days*864e5).toISOString().slice(0,10);
   const recent=days=>get(`https://api.tenrai.org/v1/anime?status=airing&type=tv&start_date=${iso(days)}&order_by=members&sort=desc&limit=20&page=${1+olRand(3)}&sfw=true`);
-  const upcoming=get('https://api.tenrai.org/v1/top/anime?filter=upcoming&limit=15&page=${1+olRand(2)}&sfw=true');
+  const upcoming=get(`https://api.tenrai.org/v1/top/anime?filter=upcoming&limit=15&page=${1+olRand(2)}&sfw=true`);
   let [a,soon]=await Promise.all([recent(120),upcoming]);
   const seen=new Set(),now=Date.now();
   const clean=(arr,future)=>arr.map(norm).filter(r=>usable(r)&&!seen.has(r.id)&&(future||!r.from||new Date(r.from)<=now)&&seen.add(r.id));
@@ -2558,7 +2558,7 @@ function opTrackBlock(x){
  const bs='width:38px;height:38px;border-radius:50%;border:2px solid #1b9aff88;background:#0d1b3f;color:#fff;font-size:20px;font-weight:800;line-height:1';
  return `<div data-op-track="${esc(x.id)}" data-op-kind="${esc(x.kind||'Anime')}" style="margin-top:10px;padding:10px;border:1px solid #1b9aff44;border-radius:14px;background:#0a1634"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><select data-op-status aria-label="Statut" style="flex:1;min-width:120px;padding:10px;border-radius:12px;border:1.5px solid #1b9aff88;background:#0d1b3f;color:#fff;font-size:15px">${['À voir','En cours','Terminé','Abandonné'].map(o=>`<option${o===st?' selected':''}>${o}</option>`).join('')}</select><div style="display:flex;align-items:center;gap:8px"><button type="button" data-op-prog="-1" style="${bs}" aria-label="Moins">−</button><b data-op-prog-label style="min-width:96px;text-align:center;font-size:15px">${unit} ${n}</b><button type="button" data-op-prog="1" style="${bs}" aria-label="Plus">＋</button></div></div></div>`;
 }
-function opMediaCard(x,saved=false){const isAnime=String(x.kind||'Anime')==='Anime';return `<article class="op-media-card"><img src="${esc(x.image||'')}" alt="" loading="lazy" onerror="this.style.display='none'"><div class="op-media-info"><b>${esc(x.title||'Sans titre')}</b><small>${esc(x.kind||'Anime')} · ${esc(x.year||'Année inconnue')} · ⭐ ${esc(x.score||'—')}</small><p>${esc((x.synopsis||'Résumé non disponible.').slice(0,150))}${(x.synopsis||'').length>150?'…':''}</p><div style="display:flex;flex-wrap:wrap;gap:6px"><button class="btn sm ${saved?'ghost':''}" data-op-fav="${esc(x.id)}" data-op-title="${esc(x.title)}" data-op-image="${esc(x.image)}" data-op-kind="${esc(x.kind)}" data-op-year="${esc(x.year)}" data-op-score="${esc(x.score)}" data-op-yt="${esc(x.trailer||'')}" data-op-synopsis="${esc((x.synopsis||'').slice(0,500))}">${saved?'✓ Dans ma liste':'＋ Ajouter à ma liste'}</button>${isAnime?`<button type="button" class="btn sm ghost" data-op-trailer="1" data-op-yt="${esc(x.trailer||'')}" data-op-title="${esc(x.title||'')}">▶ Bande-annonce</button>`:''}<button type="button" class="btn sm ghost" data-op-where="1" data-op-kind="${esc(x.kind||'Anime')}" data-op-title="${esc(x.title||'')}">${isAnime?'📺 Où regarder':'📖 Où lire'}</button></div>${saved?opTrackBlock(x):''}${x.url?`<a class="op-external" href="${esc(x.url)}" target="_blank" rel="noopener">Voir la fiche ↗</a>`:''}</div></article>`}
+function opMediaCard(x,saved=false){const isAnime=String(x.kind||'Anime')==='Anime';return `<article class="op-media-card"><img src="${esc(x.image||'')}" alt="" loading="lazy" onerror="this.style.display='none'"><div class="op-media-info"><b>${esc(x.title||'Sans titre')}</b><small>${esc(x.kind||'Anime')} · ${esc(x.year||'Année inconnue')} · ⭐ ${esc(x.score||'—')}</small><p>${esc((x.synopsis||'Résumé non disponible.').slice(0,150))}${(x.synopsis||'').length>150?'…':''}</p><div style="display:flex;flex-wrap:wrap;gap:6px"><button class="btn sm ${saved?'ghost':''}" data-op-fav="${esc(x.id)}" data-op-title="${esc(x.title)}" data-op-image="${esc(x.image)}" data-op-kind="${esc(x.kind)}" data-op-year="${esc(x.year)}" data-op-score="${esc(x.score)}" data-op-yt="${esc(x.trailer||'')}" data-op-synopsis="${esc((x.synopsis||'').slice(0,500))}">${saved?'✓ Dans ma liste':'＋ Ajouter à ma liste'}</button>${isAnime?`<button type="button" class="btn sm ghost" data-op-trailer="1" data-op-id="${esc(x.id||'')}" data-op-yt="${esc(x.trailer||'')}" data-op-title="${esc(x.title||'')}">▶ Bande-annonce</button>`:''}<button type="button" class="btn sm ghost" data-op-where="1" data-op-kind="${esc(x.kind||'Anime')}" data-op-title="${esc(x.title||'')}">${isAnime?'📺 Où regarder':'📖 Où lire'}</button></div>${saved?opTrackBlock(x):''}${x.url?`<a class="op-external" href="${esc(x.url)}" target="_blank" rel="noopener">Voir la fiche ↗</a>`:''}</div></article>`}
 async function opSearchCatalog(){const q=$('#op-search')?.value.trim(),kind=$('#op-kind')?.value||'anime',host=$('#op-catalog-results');if(!q)return toast('Saisis le nom d’une œuvre.');host.innerHTML='<div class="card">Recherche en cours…</div>';try{const url=`https://api.tenrai.org/v1/${kind}?q=${encodeURIComponent(q)}&limit=12&sfw=true`;const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),12000);const res=await fetch(url,{signal:controller.signal});clearTimeout(timer);if(!res.ok)throw new Error(res.status===429?'Trop de recherches en peu de temps. Attends quelques secondes puis réessaie.':'Le catalogue est momentanément indisponible. Vérifie ta connexion.');const json=await res.json();const rows=(json.data||[]).map(x=>({id:String(x.mal_id),title:x.title||x.title_english||'Sans titre',image:x.images?.jpg?.image_url||'',kind:kind==='anime'?'Anime':'Manga',year:x.year||x.published?.from?.slice(0,4)||'',score:x.score||'—',synopsis:x.synopsis||'',url:x.url||'',trailer:opYtId(x)}));if(!rows.length){host.innerHTML='<div class="card">Aucun résultat. Essaie un autre titre.</div>';return;}window.__opView={title:'Résultats ('+rows.length+')',rows};opPaintResults();}catch(err){host.innerHTML=`<div class="card">${esc(err.name==='AbortError'?'La recherche prend trop de temps. Vérifie ta connexion puis réessaie.':(err.message||'Erreur réseau. Réessaie plus tard.'))}</div>`;}}
 
 // Capture-phase Otaku+ handlers: keep catalogue controls working on mobile.
@@ -2718,7 +2718,23 @@ function opOpenTrailer(title,yt){
  $('#op-trailer-x').onclick=close;
  $('#op-trailer-modal').onclick=e=>{if(e.target.id==='op-trailer-modal')close();};
 }
-document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-op-trailer]');if(!b)return;e.preventDefault();e.stopPropagation();opOpenTrailer(b.dataset.opTitle,b.dataset.opYt);},true);
+window.__opYtCache=window.__opYtCache||{};
+document.addEventListener('click',async e=>{
+ const b=e.target.closest&&e.target.closest('[data-op-trailer]');if(!b)return;
+ e.preventDefault();e.stopPropagation();
+ const title=b.dataset.opTitle,id=b.dataset.opId||'';
+ let yt=b.dataset.opYt||window.__opYtCache[id]||'';
+ if(!yt&&/^\d+$/.test(id)){
+  toast('Recherche de la bande-annonce…');
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),8000);
+  try{
+   const r=await fetch('https://api.tenrai.org/v1/anime/'+id,{signal:c.signal});
+   if(r.ok){const j=await r.json();yt=opYtId(j.data||j)||'';if(yt)window.__opYtCache[id]=yt;}
+  }catch(_){}
+  finally{clearTimeout(t);}
+ }
+ opOpenTrailer(title,yt);
+},true);
 
 
 /* ===== Où regarder / lire (sources officielles) ===== */
