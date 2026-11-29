@@ -900,7 +900,7 @@ function agoFr(v){
 function lastSeenText(id){
   if(id===state.user?.id||state.online.has(id))return '● En ligne';
   const t=state.lastSeen[id];
-  return t?'● Vu '+agoFr(t):'● Hors ligne';
+  return t?'● Était en ligne '+agoFr(t):'● Hors ligne';
 }
 async function refreshLastSeen(ids){
   if(!state.client||state.lastSeenOK===false)return;
@@ -975,8 +975,33 @@ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window.__pw
 window.addEventListener('appinstalled',()=>{window.__pwa=null;toast('✅ Application installée !');});
 document.addEventListener('click',async e=>{const b=e.target.closest&&e.target.closest('[data-pwa-install]');if(!b)return;e.preventDefault();if(window.__pwa){window.__pwa.prompt();try{await window.__pwa.userChoice;}catch(_){}window.__pwa=null;return;}toast(/Chrome|Edg|OPR/.test(navigator.userAgent)?'Clique sur l’icône ⊕ « Installer » dans la barre d’adresse, ou menu ⋮ → Installer OtakuLink.':'Ce navigateur ne permet pas d’installer l’app. Ouvre le site dans Chrome ou Edge.');});
 if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
-function olStartPoll(){if(window.__olPoll)return;let last=new Date(Date.now()-20000).toISOString();window.__olPoll=setInterval(async()=>{try{if(document.visibilityState!=='visible'||!state.client||!state.user)return;const {data}=await state.client.from('messages').select('id,de,a,texte,created_at').eq('a',state.user.id).gt('created_at',last).order('created_at',{ascending:true}).limit(50);if(data&&data.length){last=data[data.length-1].created_at;data.forEach(r=>window.olIncoming&&window.olIncoming({new:r}));}}catch(_){}},4000);}
-function startRealtime(){const olH=p=>{if(!p||!p.new)return;const id=String(p.new.id);window.__olSeen=window.__olSeen||new Set();if(window.__olSeen.has(id))return;window.__olSeen.add(id);if(state.messagesCache&&state.messagesCache.data.some(x=>String(x.id)===id))return;if(state.blocked.has(p.new.de))return;if(state.messagesCache){state.messagesCache.data.push(p.new);Promise.resolve(typeof fetchProfiles==='function'?fetchProfiles([p.new.de]):0).catch(()=>{});}if(state.route==='messages'&&state.activeChat===p.new.de&&$('#chat-body')){const body=$('#chat-body');const b=document.createElement('div');b.className='bubble in';b.dataset.messageBubble=p.new.id;const media=postTextAndImage(p.new.texte);const t=document.createElement('div');t.textContent=media.text;b.appendChild(t);const tm=document.createElement('small');tm.textContent=fmtDate(p.new.created_at);b.appendChild(tm);const tools=document.createElement('div');tools.className='message-tools';tools.innerHTML=`<button type="button" data-message-reply="${p.new.id}">↩ Répondre</button><button type="button" data-message-copy="${p.new.id}">Copier</button>`;b.appendChild(tools);body.appendChild(b);body.scrollTop=body.scrollHeight;markRead(p.new.de);}else {if(state.route==='messages'&&!state.activeChat&&state.messagesCache)render.messages();toast('💬 Nouveau message');notifyUser('Nouveau message OtakuLink','Tu as reçu un nouveau message.');}refreshUnread();};window.olIncoming=olH;state.client.channel('msgs-'+state.user.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`a=eq.${state.user.id}`},olH).subscribe();olStartPoll();}
+function olStartPoll(){
+  if(window.__olPoll)return;
+  let last=null,busy=false;
+  const tick=async()=>{
+    if(busy||!state.client||!state.user)return;
+    busy=true;
+    try{
+      if(last===null){
+        const r0=await state.client.from('messages').select('created_at').eq('a',state.user.id).order('created_at',{ascending:false}).limit(1);
+        if(r0.error)throw r0.error;
+        last=r0.data&&r0.data[0]?r0.data[0].created_at:new Date(0).toISOString();
+      }
+      if(document.visibilityState!=='visible')return;
+      const {data,error}=await state.client.from('messages').select('id,de,a,texte,created_at').eq('a',state.user.id).gt('created_at',last).order('created_at',{ascending:true}).limit(50);
+      if(error)throw error;
+      if(data&&data.length){last=data[data.length-1].created_at;data.forEach(r=>window.olIncoming&&window.olIncoming({new:r}));}
+    }catch(e){console.warn('Vérification des messages impossible :',e.message||e);}
+    finally{busy=false;}
+  };
+  window.__olTick=tick;
+  window.__olPoll=setInterval(tick,4000);
+  tick();
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
+  window.addEventListener('focus',tick);
+  window.addEventListener('online',tick);
+}
+function startRealtime(){const olH=p=>{if(!p||!p.new)return;const id=String(p.new.id);window.__olSeen=window.__olSeen||new Set();if(window.__olSeen.has(id))return;window.__olSeen.add(id);if(state.messagesCache&&state.messagesCache.data.some(x=>String(x.id)===id)){if(state.route==='messages'&&!document.querySelector('[data-message-bubble="'+id+'"]')&&!($('#chat-input')?.value))render.messages();refreshUnread();return;}if(state.blocked.has(p.new.de))return;if(state.messagesCache){state.messagesCache.data.push(p.new);Promise.resolve(typeof fetchProfiles==='function'?fetchProfiles([p.new.de]):0).catch(()=>{});}if(state.route==='messages'&&state.activeChat===p.new.de&&$('#chat-body')){const body=$('#chat-body');const b=document.createElement('div');b.className='bubble in';b.dataset.messageBubble=p.new.id;const media=postTextAndImage(p.new.texte);const t=document.createElement('div');t.textContent=media.text;b.appendChild(t);const tm=document.createElement('small');tm.textContent=fmtDate(p.new.created_at);b.appendChild(tm);const tools=document.createElement('div');tools.className='message-tools';tools.innerHTML=`<button type="button" data-message-reply="${p.new.id}">↩ Répondre</button><button type="button" data-message-copy="${p.new.id}">Copier</button>`;b.appendChild(tools);body.appendChild(b);body.scrollTop=body.scrollHeight;markRead(p.new.de);}else {if(state.route==='messages'&&!state.activeChat&&state.messagesCache)render.messages();toast('💬 Nouveau message');notifyUser('Nouveau message OtakuLink','Tu as reçu un nouveau message.');}refreshUnread();};window.olIncoming=olH;state.client.channel('msgs-'+state.user.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`a=eq.${state.user.id}`},olH).subscribe(st=>{if(st==='CHANNEL_ERROR'||st==='TIMED_OUT')console.warn('Temps réel messages :',st);});olStartPoll();}
 const relBtn=id=>{const x=state.rel?.get(id);if(!x)return `<button class="btn sm" data-connect="${id}">Ajouter</button>`;if(x.statut==='ami')return `<button class="btn sm ghost" data-message="${id}">💬 Message</button>`;if(x.de===state.user.id)return `<button class="btn sm ghost" disabled>Demande envoyée</button>`;return `<button class="btn sm" data-accept="${id}">Accepter</button>`;};
 function configNotice() {
   return `<div class="card" style="border-color:#fbbf24">
@@ -1130,6 +1155,7 @@ function warmScreens(){
 function setScreenBg(r){const m=document.getElementById('main');if(!m)return;let k=r;try{if(typeof isPro==='function'&&isPro()){const c=ppGet().bg;if(c&&c!=='auto')k=c;}}catch(_){}m.dataset.bg=k;}
 function go(route){
   const previous=state.route,sc=$('#screens');
+  if(previous&&previous!==route&&!state.navBack){const st=(state.navStack=state.navStack||[]);if(st[st.length-1]!==previous)st.push(previous);if(st.length>25)st.shift();}
   // mémorise l'endroit où tu t'es arrêté sur l'écran que tu quittes
   if(previous&&sc){state.scrollPos=state.scrollPos||{};state.scrollPos[previous]=sc.scrollTop;}
   state.route=route;setScreenBg(route);
@@ -3498,6 +3524,76 @@ function olRecoveryForm(){
     window.__olRec=false;o.remove();try{history.replaceState(null,'',olSiteUrl());}catch(_){}toast('Mot de passe modifié ✅');
   };
 }
+
+/* ===== Bouton Retour (Android / iPhone / ordinateur) + « Voulez-vous quitter OtakuLink ? » ===== */
+(function(){
+  const ua=navigator.userAgent||'';
+  const isIOS=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const isAndroid=/Android/i.test(ua);
+  let standalone=false;
+  try{standalone=['standalone','fullscreen','minimal-ui'].some(m=>matchMedia('(display-mode: '+m+')').matches)||navigator.standalone===true;}catch(_){}
+  let apk=false;
+  try{apk=sessionStorage.getItem('ol_app')==='1'||/^android-app:\/\//.test(document.referrer||'');if(apk)sessionStorage.setItem('ol_app','1');}catch(_){}
+  // Sur iPhone, une app ne peut pas se fermer toute seule : pas de boîte de sortie.
+  const askExit=!isIOS&&(standalone||apk);
+  let exiting=false;
+
+  function arm(){try{if(history.state&&history.state.olRoot)history.pushState({olApp:1},'');}catch(_){}}
+  try{
+    if(history.state&&history.state.olApp){/* déjà en place (rechargement) */}
+    else if(history.state&&history.state.olRoot){arm();}
+    else{history.replaceState({olRoot:1},'');history.pushState({olApp:1},'');}
+  }catch(_){}
+
+  function hideExit(){const o=document.getElementById('ol-exit');if(o)o.remove();}
+  function showExit(){
+    if(document.getElementById('ol-exit'))return;
+    const o=document.createElement('div');
+    o.id='ol-exit';o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');
+    o.style.cssText='position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(3,10,30,.72)';
+    o.innerHTML='<div style="width:100%;max-width:340px;padding:22px 20px 18px;border-radius:18px;background:var(--panel,#0f1b42);border:1px solid var(--line,rgba(150,190,255,.25));box-shadow:0 20px 60px rgba(0,0,0,.5);text-align:center"><b style="display:block;font-size:18px;margin-bottom:18px;color:var(--text,#fff)">Voulez-vous quitter OtakuLink ?</b><div style="display:flex;gap:10px"><button type="button" class="btn ghost" id="ol-exit-no" style="flex:1">Non</button><button type="button" class="btn" id="ol-exit-yes" style="flex:1">Oui, sortir</button></div></div>';
+    document.body.appendChild(o);
+    o.addEventListener('click',e=>{
+      if(e.target.closest('#ol-exit-yes')){quit();return;}
+      if(e.target.closest('#ol-exit-no')||e.target===o)hideExit();
+    });
+    const no=document.getElementById('ol-exit-no');if(no)no.focus();
+  }
+  function quit(){
+    hideExit();exiting=true;
+    try{window.close();}catch(_){}
+    setTimeout(()=>{
+      try{history.back();}catch(_){}
+      setTimeout(()=>{
+        toast(isAndroid?'Appuie encore une fois sur Retour pour quitter.':'Tu peux maintenant fermer la fenêtre.');
+        document.addEventListener('pointerdown',()=>{exiting=false;arm();},{once:true,capture:true});
+      },400);
+    },350);
+  }
+  function goBack(route){
+    state.navBack=true;
+    try{if(state.route==='profil')state.viewedProfile=null;go(route);}finally{state.navBack=false;}
+  }
+  function leave(){
+    try{history.back();}catch(_){}
+    setTimeout(()=>{if(history.state&&history.state.olRoot)arm();},450);
+  }
+  window.addEventListener('popstate',e=>{
+    if(!(e.state&&e.state.olRoot))return;
+    if(exiting)return;
+    if(document.getElementById('ol-exit')){hideExit();arm();return;}
+    const mr=document.getElementById('modal-root');
+    if(mr&&mr.children.length){mr.innerHTML='';arm();return;}
+    if(state.route==='messages'&&state.activeChat){const cb=document.getElementById('chat-back');if(cb){cb.click();arm();return;}}
+    const st=state.navStack||[];
+    let prev=null;while(st.length&&!prev){const c=st.pop();if(c&&c!==state.route)prev=c;}
+    if(prev){goBack(prev);arm();return;}
+    if(state.route&&state.route!=='decouvrir'){goBack('decouvrir');arm();return;}
+    if(askExit){arm();showExit();return;}
+    leave();
+  });
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')hideExit();});
+})();
 </script>
 
 <style id="otaku-messaging-advanced">
