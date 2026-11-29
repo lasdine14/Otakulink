@@ -637,6 +637,22 @@ const toast = message => {
   const el=document.createElement('div'); el.className='toast'; el.textContent=message;
   document.body.appendChild(el); setTimeout(()=>el.remove(),3000);
 };
+async function notifyMessage(fromId,rawText){
+  if(!state.settings.notifications)return;
+  if(!('Notification' in window)||Notification.permission!=='granted'||!document.hidden)return;
+  let who='Nouveau message';
+  try{
+    const known=(state.users||[]).find(u=>u.id===fromId);
+    if(known&&known.pseudo)who=known.pseudo;
+    else{const {data}=await state.client.from('profiles').select('pseudo').eq('id',fromId).maybeSingle();if(data&&data.pseudo)who=data.pseudo;}
+  }catch(_){}
+  const m=postTextAndImage(rawText);
+  let body=(m.text||'').trim()||(m.kind==='video'?'🎥 Vidéo':m.url?'📷 Photo':'Nouveau message');
+  if(body.length>140)body=body.slice(0,137)+'…';
+  const opts={body,icon:'apple-touch-icon.png',badge:'apple-touch-icon.png',tag:'msg-'+fromId,renotify:true,vibrate:[120,60,120],data:{url:'./'}};
+  try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg){await reg.showNotification(who,opts);return;}}catch(_){}
+  try{new Notification(who,opts);}catch(_){}
+}
 async function notifyUser(title,body){
   if(!state.settings.notifications)return;
   if(window.__olPushOn)return; /* le push serveur s'en charge (app fermée comprise) */
@@ -1001,7 +1017,7 @@ function olStartPoll(){
   window.addEventListener('focus',tick);
   window.addEventListener('online',tick);
 }
-function startRealtime(){const olH=p=>{if(!p||!p.new)return;const id=String(p.new.id);window.__olSeen=window.__olSeen||new Set();if(window.__olSeen.has(id))return;window.__olSeen.add(id);if(state.messagesCache&&state.messagesCache.data.some(x=>String(x.id)===id)){if(state.route==='messages'&&!document.querySelector('[data-message-bubble="'+id+'"]')&&!($('#chat-input')?.value))render.messages();refreshUnread();return;}if(state.blocked.has(p.new.de))return;if(state.messagesCache){state.messagesCache.data.push(p.new);Promise.resolve(typeof fetchProfiles==='function'?fetchProfiles([p.new.de]):0).catch(()=>{});}if(state.route==='messages'&&state.activeChat===p.new.de&&$('#chat-body')){const body=$('#chat-body');const b=document.createElement('div');b.className='bubble in';b.dataset.messageBubble=p.new.id;const media=postTextAndImage(p.new.texte);const t=document.createElement('div');t.textContent=media.text;b.appendChild(t);const tm=document.createElement('small');tm.textContent=fmtDate(p.new.created_at);b.appendChild(tm);const tools=document.createElement('div');tools.className='message-tools';tools.innerHTML=`<button type="button" data-message-reply="${p.new.id}">↩ Répondre</button><button type="button" data-message-copy="${p.new.id}">Copier</button>`;b.appendChild(tools);body.appendChild(b);body.scrollTop=body.scrollHeight;markRead(p.new.de);}else {if(state.route==='messages'&&!state.activeChat&&state.messagesCache)render.messages();toast('💬 Nouveau message');notifyUser('Nouveau message OtakuLink','Tu as reçu un nouveau message.');}refreshUnread();};window.olIncoming=olH;state.client.channel('msgs-'+state.user.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`a=eq.${state.user.id}`},olH).subscribe(st=>{if(st==='CHANNEL_ERROR'||st==='TIMED_OUT')console.warn('Temps réel messages :',st);});olStartPoll();}
+function startRealtime(){const olH=p=>{if(!p||!p.new)return;const id=String(p.new.id);window.__olSeen=window.__olSeen||new Set();if(window.__olSeen.has(id))return;window.__olSeen.add(id);if(state.messagesCache&&state.messagesCache.data.some(x=>String(x.id)===id)){if(state.route==='messages'&&!document.querySelector('[data-message-bubble="'+id+'"]')&&!($('#chat-input')?.value))render.messages();refreshUnread();return;}if(state.blocked.has(p.new.de))return;if(state.messagesCache){state.messagesCache.data.push(p.new);Promise.resolve(typeof fetchProfiles==='function'?fetchProfiles([p.new.de]):0).catch(()=>{});}if(state.route==='messages'&&state.activeChat===p.new.de&&$('#chat-body')){const body=$('#chat-body');const b=document.createElement('div');b.className='bubble in';b.dataset.messageBubble=p.new.id;const media=postTextAndImage(p.new.texte);const t=document.createElement('div');t.textContent=media.text;b.appendChild(t);const tm=document.createElement('small');tm.textContent=fmtDate(p.new.created_at);b.appendChild(tm);const tools=document.createElement('div');tools.className='message-tools';tools.innerHTML=`<button type="button" data-message-reply="${p.new.id}">↩ Répondre</button><button type="button" data-message-copy="${p.new.id}">Copier</button>`;b.appendChild(tools);body.appendChild(b);body.scrollTop=body.scrollHeight;markRead(p.new.de);}else {if(state.route==='messages'&&!state.activeChat&&state.messagesCache)render.messages();toast('💬 Nouveau message');notifyMessage(p.new.de,p.new.texte);}refreshUnread();};window.olIncoming=olH;state.client.channel('msgs-'+state.user.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:`a=eq.${state.user.id}`},olH).subscribe(st=>{if(st==='CHANNEL_ERROR'||st==='TIMED_OUT')console.warn('Temps réel messages :',st);});olStartPoll();}
 const relBtn=id=>{const x=state.rel?.get(id);if(!x)return `<button class="btn sm" data-connect="${id}">Ajouter</button>`;if(x.statut==='ami')return `<button class="btn sm ghost" data-message="${id}">💬 Message</button>`;if(x.de===state.user.id)return `<button class="btn sm ghost" disabled>Demande envoyée</button>`;return `<button class="btn sm" data-accept="${id}">Accepter</button>`;};
 function configNotice() {
   return `<div class="card" style="border-color:#fbbf24">
@@ -1077,7 +1093,7 @@ async function onSignedIn(user) {
   }
   {const md=user.user_metadata||{},upd={};if(md.pays&&!state.profile?.pays)upd.pays=md.pays;if(md.genre&&!state.profile?.genre)upd.genre=md.genre;
    if(Object.keys(upd).length){try{let r=await state.client.from('profiles').update(upd).eq('id',user.id);if(r.error&&upd.pays){r=await state.client.from('profiles').update({pays:upd.pays}).eq('id',user.id);delete upd.genre;}if(!r.error)Object.assign(state.profile,upd);}catch(_){}}}
-  await loadBlocks(); apkClaimXp(); if(!state.rt){state.rt=true;startRealtime();loadProFlags().finally(()=>startPresence());startReadReceipts();state.client.channel('notifications-'+state.user.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications',filter:`destinataire=eq.${state.user.id}`},async p=>{const actor=p.new.acteur;const {data}=actor?await state.client.from('profiles').select('pseudo').eq('id',actor).maybeSingle():{data:null};const who=data?.pseudo||'Un membre';const isMatch=p.new.type==='match';const msg=p.new.type==='story_reaction'?'a réagi à ta Story':p.new.type==='like'?'a aimé ta publication':p.new.type==='comment'?'a commenté ta publication':p.new.type==='super_like'?'t’a envoyé un Super like ⭐':p.new.type==='parrainage'?'a rejoint OtakuLink grâce à toi · +100 XP 🤝':'a interagi avec toi';if(isMatch){const mt='🎉🎉 Félicitations ! C’est réciproque avec '+who+' ! Vous pouvez discuter.';if(window.__olMatchWith!==actor)toast(mt);notifyUser('OtakuLink',mt);}else{toast('🔔 '+who+' '+msg+'.');notifyUser('OtakuLink',who+' '+msg+'.');}refreshGlobalNotificationCount();}).subscribe();}
+  await loadBlocks(); apkClaimXp(); if(!state.rt){state.rt=true;startRealtime();loadProFlags().finally(()=>startPresence());startReadReceipts();state.client.channel('notifications-'+state.user.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications',filter:`destinataire=eq.${state.user.id}`},async p=>{if(p.new.type==='message')return;const actor=p.new.acteur;const {data}=actor?await state.client.from('profiles').select('pseudo').eq('id',actor).maybeSingle():{data:null};const who=data?.pseudo||'Un membre';const isMatch=p.new.type==='match';const msg=p.new.type==='story_reaction'?'a réagi à ta Story':p.new.type==='like'?'a aimé ta publication':p.new.type==='comment'?'a commenté ta publication':p.new.type==='super_like'?'t’a envoyé un Super like ⭐':p.new.type==='parrainage'?'a rejoint OtakuLink grâce à toi · +100 XP 🤝':'a interagi avec toi';if(isMatch){const mt='🎉🎉 Félicitations ! C’est réciproque avec '+who+' ! Vous pouvez discuter.';if(window.__olMatchWith!==actor)toast(mt);notifyUser('OtakuLink',mt);}else{toast('🔔 '+who+' '+msg+'.');notifyUser('OtakuLink',who+' '+msg+'.');}refreshGlobalNotificationCount();}).subscribe();}
   showApp();
 }
 document.addEventListener('click',async e=>{
@@ -1912,7 +1928,7 @@ async function viewStories(uid){
 }
 async function renderNotifications(){
  const host=$('#notifications-panel');if(!host)return;
- const {data,error}=await state.client.from('notifications').select('id,acteur,type,post_id,story_id,lu,created_at').order('created_at',{ascending:false}).limit(40);
+ const {data,error}=await state.client.from('notifications').select('id,acteur,type,post_id,story_id,lu,created_at').neq('type','message').order('created_at',{ascending:false}).limit(40);
  if(error){host.innerHTML='<small style="color:var(--muted)">Notifications indisponibles. Exécute le SQL inclus dans Paramètres.</small>';return;}
  const rows=data||[];await fetchProfiles(rows.map(x=>x.acteur));
  host.innerHTML=rows.length?rows.map(n=>`<button class="friend" data-notif-read="${n.id}" data-notif-post="${n.post_id||''}" style="width:100%;text-align:left;background:${n.lu?'transparent':'rgba(0,210,255,.08)'};border:0"><span>${n.type==='like'?'❤️':n.type==='comment'?'💬':n.type==='match'?'🎉':n.type==='follow'?'➕':n.type==='story_reaction'?'✨':n.type==='super_like'?'⭐':n.type==='parrainage'?'🤝':'🔔'}</span><span class="meta"><b>${esc(state.users.find(u=>u.id===n.acteur)?.pseudo||'Un membre')}</b><small>${n.type==='match'?'— 🎉 Félicitations ! C’est réciproque, vous pouvez discuter.':n.type==='like'?'a aimé ta publication':n.type==='comment'?'a commenté ta publication':n.type==='follow'?'a commencé à te suivre':n.type==='story_reaction'?'a réagi à ta Story':n.type==='super_like'?'t’a envoyé un Super like ⭐':n.type==='parrainage'?'a rejoint OtakuLink grâce à toi · +100 XP 🤝':'a interagi avec toi'} · ${fmtDate(n.created_at)}</small></span>${n.lu?'':'<span class="badge">Nouveau</span>'}</button>`).join(''):'<small style="color:var(--muted)">Tu n’as pas encore de notification.</small>';
@@ -2016,7 +2032,7 @@ function openGlobalSearch(){
 }
 async function refreshGlobalNotificationCount(){
   if(!state.client||!state.user)return;
-  const {count,error}=await state.client.from('notifications').select('id',{count:'exact',head:true}).eq('lu',false);
+  const {count,error}=await state.client.from('notifications').select('id',{count:'exact',head:true}).eq('lu',false).neq('type','message');
   if(error)return;
   const badge=$('#global-notif-count');
   if(badge){const n=count||0;badge.hidden=!n;badge.textContent=n>9?'9+':String(n);}
@@ -2030,7 +2046,7 @@ async function openGlobalNotifications(){
   $('#quick-notif-close').onclick=()=>$('#modal-root').innerHTML='';
   $('#quick-notif-all-read').onclick=async()=>{const {error}=await state.client.from('notifications').update({lu:true}).eq('lu',false);if(error){toast('Impossible de mettre à jour les notifications.');return;}toast('Toutes les notifications sont marquées comme lues.');await refreshGlobalNotificationCount();await openGlobalNotifications();};
   const host=$('#quick-notif-list');
-  const {data,error}=await state.client.from('notifications').select('id,acteur,type,post_id,story_id,lu,created_at').order('created_at',{ascending:false}).limit(40);
+  const {data,error}=await state.client.from('notifications').select('id,acteur,type,post_id,story_id,lu,created_at').neq('type','message').order('created_at',{ascending:false}).limit(40);
   if(error){host.textContent='Notifications indisponibles. Vérifie la table notifications et ses règles SQL.'+(error&&error.message?' ('+error.message+')':'');return;}
   const rows=data||[];
   await fetchProfiles(rows.map(x=>x.acteur));
