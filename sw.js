@@ -1,6 +1,8 @@
 /* OtakuLink — service worker : notifications push (app fermée ou en arrière-plan) */
 self.addEventListener('install',()=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+// Requis par certains navigateurs pour proposer l'installation (aucune mise en cache : le site reste toujours à jour).
+self.addEventListener('fetch',()=>{});
 
 self.addEventListener('push',e=>{
   let d={};
