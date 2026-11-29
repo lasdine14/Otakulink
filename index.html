@@ -771,6 +771,7 @@ async function openProModal(){
     if(error)return toast('Impossible : '+error.message);
     if(next)state.discreet.add(state.user.id);else state.discreet.delete(state.user.id);
     dis.textContent='Mode discret : '+(next?'Activé':'Désactivé');
+    try{await state.client.from('profiles').update({last_seen:next?null:new Date().toISOString()}).eq('id',state.user.id);}catch(_){}
     try{if(next)await state.presenceCh?.untrack();else await state.presenceCh?.track({at:Date.now()});}catch(_){}
     toast(next?'Mode discret activé.':'Mode discret désactivé.');};
 }
@@ -882,18 +883,72 @@ async function openVisitorsModal(){
 })();
 
 /* ===== Présence en ligne + accusés de lecture ===== */
+
+/* ===== Dernière connexion (last_seen) ===== */
+state.lastSeen=state.lastSeen||{};state.lsFetched=state.lsFetched||{};
+function agoFr(v){
+  const t=new Date(v).getTime();if(!t)return '';
+  const m=Math.max(0,Math.floor((Date.now()-t)/60000));
+  if(m<1)return 'à l’instant';
+  if(m<60)return 'il y a '+m+' min';
+  const h=Math.floor(m/60);
+  if(h<24)return 'il y a '+h+' h';
+  const hm=opChatTime(t);
+  if(opDayKey(t)===opDayKey(Date.now()-86400000))return 'hier à '+hm;
+  return 'le '+new Date(t).toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+' à '+hm;
+}
+function lastSeenText(id){
+  if(id===state.user?.id||state.online.has(id))return '● En ligne';
+  const t=state.lastSeen[id];
+  return t?'● Vu '+agoFr(t):'● Hors ligne';
+}
+async function refreshLastSeen(ids){
+  if(!state.client||state.lastSeenOK===false)return;
+  const now=Date.now();
+  ids=[...new Set(ids)].filter(id=>id&&id!==state.user?.id&&!(state.lsFetched[id]&&now-state.lsFetched[id]<45000));
+  if(!ids.length)return;
+  ids.forEach(id=>{state.lsFetched[id]=now;});
+  try{
+    const {data,error}=await state.client.from('profiles').select('id,last_seen').in('id',ids);
+    if(error)throw error;
+    (data||[]).forEach(r=>{state.lastSeen[r.id]=r.last_seen||null;});
+    paintPresence();
+  }catch(e){
+    if(/last_seen|column/i.test(String(e.message||e)))state.lastSeenOK=false;
+    console.warn('Dernière connexion indisponible (exécute le SQL dans Paramètres) :',e.message||e);
+  }
+}
+async function touchLastSeen(){
+  try{
+    if(!state.client||!state.user||state.lsWriteOK===false)return;
+    if(!state.proReady&&Date.now()-(state.lsStart||0)<6000)return;
+    if(isDiscreet())return;
+    const {error}=await state.client.from('profiles').update({last_seen:new Date().toISOString()}).eq('id',state.user.id);
+    if(error&&/last_seen|column/i.test(error.message))state.lsWriteOK=false;
+  }catch(_){}
+}
+function startLastSeen(){
+  state.lsStart=Date.now();
+  if(state.lsTimer)return;
+  const scan=()=>{const ids=$$('.pstat[data-presence]').map(e=>e.dataset.presence);if(ids.length)refreshLastSeen(ids);};
+  setTimeout(touchLastSeen,6500);
+  state.lsTimer=setInterval(()=>{if(document.visibilityState==='visible')touchLastSeen();scan();paintPresence();},60000);
+  document.addEventListener('visibilitychange',()=>touchLastSeen());
+  window.addEventListener('pagehide',()=>touchLastSeen());
+  let t=null;new MutationObserver(()=>{clearTimeout(t);t=setTimeout(scan,350);}).observe(document.body,{childList:true,subtree:true});
+}
 state.online=state.online||new Set();
 function presenceDot(id){return `<i class="pdot${state.online.has(id)?' on':''}" data-presence="${esc(id)}"></i>`;}
 function paintPresence(){
   $$('.pdot[data-presence]').forEach(el=>el.classList.toggle('on',state.online.has(el.dataset.presence)));
   if($('#og-online'))paintGroupOnline();
-  $$('.pstat[data-presence]').forEach(el=>{const on=state.online.has(el.dataset.presence);el.classList.toggle('on',on);el.textContent=on?'● En ligne':'● Hors ligne';});
+  $$('.pstat[data-presence]').forEach(el=>{const on=state.online.has(el.dataset.presence);el.classList.toggle('on',on);el.textContent=lastSeenText(el.dataset.presence);});
 }
 function startPresence(){
   if(!state.client||!state.user)return;
   const ch=state.client.channel('otakulink-online',{config:{presence:{key:state.user.id}}});
   state.presenceCh=ch;ch.on('presence',{event:'sync'},()=>{state.online=new Set(Object.keys(ch.presenceState()));paintPresence();})
-    .subscribe(async st=>{if(st==='SUBSCRIBED'&&!isDiscreet()){try{await ch.track({at:Date.now()});}catch(_){}}});
+    .subscribe(async st=>{if(st==='SUBSCRIBED'){startLastSeen();if(!isDiscreet()){try{await ch.track({at:Date.now()});}catch(_){}}}});
 }
 const tickHTML=m=>m&&m.lu_at&&!state.discreet.has(m.a)?'<span class="ticks read" aria-label="Lu">✓✓</span>':'<span class="ticks" aria-label="Envoyé">✓</span>';
 async function markRead(fromId){
@@ -1246,7 +1301,7 @@ render.messages=async()=>{
   if(state.activeChat&&!selected)state.activeChat=null;
   const thread=selected?msgs.filter(m=>(m.de===state.user.id&&m.a===selected)||(m.de===selected&&m.a===state.user.id)):[];
   const isMobile=window.matchMedia('(max-width:899px)').matches;
-  $('#messages-content').innerHTML=`<div class="msg-wrap ${selected?'chat-open':''}"><div class="card conv-col" style="padding:10px">${people.size?orderedPeople.map(p=>`<div class="conv ${p.id===selected?'active':''}" data-chat-open="${p.id}">${avatar(p,'sm')}<div class="meta"><b>${esc(p.pseudo||'Membre')}</b><small>Ouvrir la discussion</small></div>${unreadOf(p.id)?`<span class="badge">${unreadOf(p.id)}</span>`:''}</div>`).join(''):empty('Aucun ami disponible','Accepte une invitation pour pouvoir commencer une discussion.')}</div><div class="card chat" style="margin:0"><div class="chat-head">${isMobile&&selected?'<button type="button" class="icon-btn" id="chat-back" aria-label="Retour aux conversations">←</button>':''}<div style="min-width:0"><b>${selected?esc(people.get(selected)?.pseudo||'Membre'):'Choisis un ami'}</b>${selected?`<span class="pstat${state.online.has(selected)?' on':''}" data-presence="${esc(selected)}">${state.online.has(selected)?'● En ligne':'● Hors ligne'}</span>`:''}</div></div><div class="chat-body" id="chat-body">${selected?(thread.map((m,i)=>`${opDaySep(thread[i-1],m)}<div class="bubble ${m.de===state.user.id?'out':'in'}" data-message-bubble="${m.id}">
+  $('#messages-content').innerHTML=`<div class="msg-wrap ${selected?'chat-open':''}"><div class="card conv-col" style="padding:10px">${people.size?orderedPeople.map(p=>`<div class="conv ${p.id===selected?'active':''}" data-chat-open="${p.id}">${avatar(p,'sm')}<div class="meta"><b>${esc(p.pseudo||'Membre')}</b><small>Ouvrir la discussion</small></div>${unreadOf(p.id)?`<span class="badge">${unreadOf(p.id)}</span>`:''}</div>`).join(''):empty('Aucun ami disponible','Accepte une invitation pour pouvoir commencer une discussion.')}</div><div class="card chat" style="margin:0"><div class="chat-head">${isMobile&&selected?'<button type="button" class="icon-btn" id="chat-back" aria-label="Retour aux conversations">←</button>':''}<div style="min-width:0"><b>${selected?esc(people.get(selected)?.pseudo||'Membre'):'Choisis un ami'}</b>${selected?`<span class="pstat${state.online.has(selected)?' on':''}" data-presence="${esc(selected)}">${lastSeenText(selected)}</span>`:''}</div></div><div class="chat-body" id="chat-body">${selected?(thread.map((m,i)=>`${opDaySep(thread[i-1],m)}<div class="bubble ${m.de===state.user.id?'out':'in'}" data-message-bubble="${m.id}">
       ${(()=>{const media=postTextAndImage(m.texte);const parts=splitReplyMessage(media.text);return `${parts.author?`<div class="reply-context">↪ Réponse à ${esc(parts.author)}</div>`:''}${esc(parts.body).replace(/\n/g,'<br>')}${media.url?(media.kind==='video'?`<div class="chat-media-box"><video src="${esc(media.url)}" controls playsinline preload="metadata"></video><div class="chat-media-actions"><button type="button" title="Voir en grand" aria-label="Voir la vidéo" data-chat-view="${esc(media.url)}" data-kind="video" data-name="otakulink-video.mp4">⛶</button><button type="button" title="Télécharger" aria-label="Télécharger la vidéo" data-chat-download="${esc(media.url)}" data-kind="video" data-name="otakulink-video.mp4">⬇</button></div></div>`:`<div class="chat-media-box"><img src="${esc(media.url)}" alt="Image envoyée" loading="lazy"><div class="chat-media-actions"><button type="button" title="Voir en grand" aria-label="Voir l’image" data-chat-view="${esc(media.url)}" data-kind="image" data-name="otakulink-image.jpg">⛶</button><button type="button" title="Télécharger" aria-label="Télécharger l’image" data-chat-download="${esc(media.url)}" data-kind="image" data-name="otakulink-image.jpg">⬇</button></div></div>`):''}`})()}
       <small>${opChatTime(m.created_at)}${m.de===state.user.id?tickHTML(m):''}</small>
       <div class="message-tools">
@@ -1644,6 +1699,21 @@ drop policy if exists "notifications insert authenticated" on public.notificatio
 create policy "notifications read own" on public.notifications for select to authenticated using (auth.uid() = destinataire);
 create policy "notifications update own" on public.notifications for update to authenticated using (auth.uid() = destinataire) with check (auth.uid() = destinataire);
 create policy "notifications insert authenticated" on public.notifications for insert to authenticated with check (auth.uid() = acteur and destinataire <> acteur);
+
+-- ===== Vues des stories + dernière connexion =====
+alter table public.profiles add column if not exists last_seen timestamptz;
+create table if not exists public.story_views (
+ story_id uuid not null references public.stories(id) on delete cascade,
+ viewer uuid not null references auth.users(id) on delete cascade,
+ viewed_at timestamptz not null default now(),
+ primary key (story_id, viewer)
+);
+create index if not exists story_views_story_idx on public.story_views(story_id);
+alter table public.story_views enable row level security;
+drop policy if exists "story_views insert own" on public.story_views;
+drop policy if exists "story_views read owner or viewer" on public.story_views;
+create policy "story_views insert own" on public.story_views for insert to authenticated with check (auth.uid() = viewer and exists (select 1 from public.stories s where s.id = story_id and s.auteur <> auth.uid()));
+create policy "story_views read owner or viewer" on public.story_views for select to authenticated using (auth.uid() = viewer or exists (select 1 from public.stories s where s.id = story_id and s.auteur = auth.uid()));
 `;
 
 async function uploadOtakuFile(file, folder='media') {
@@ -1680,21 +1750,49 @@ async function openStoryComposer(){
  try{const url=await uploadOtakuFile(file,'stories');const {error}=await state.client.from('stories').insert({auteur:state.user.id,media_url:url,media_type:file.type.startsWith('video/')?'video':'image'});if(error)throw error;toast('Story publiée. Elle disparaîtra après 24 heures.');await renderStoriesTray();}catch(e){toast(e.message||'Impossible de publier la story.');}
 }
 async function viewStories(uid){
+ const me=state.user.id,mine=uid===me;
  const {data,error}=await state.client.from('stories').select('id,media_url,media_type,created_at').eq('auteur',uid).gt('created_at',new Date(Date.now()-86400000).toISOString()).order('created_at',{ascending:true});
  if(error||!data?.length)return toast('Aucune story disponible.');
  const ids=data.map(x=>x.id);
  const {data:reactionRows,error:reactionError}=await state.client.from('story_reactions').select('story_id,auteur,reaction').in('story_id',ids);
  if(reactionError){console.warn('Réactions stories indisponibles :',reactionError.message);}
  const reactions=reactionRows||[];
+ let views=[],viewsOK=true;const viewers=new Map();
+ if(mine){
+  try{
+   const r=await state.client.from('story_views').select('story_id,viewer,viewed_at').in('story_id',ids).order('viewed_at',{ascending:false});
+   if(r.error)throw r.error;
+   views=r.data||[];
+   const vids=[...new Set(views.map(v=>v.viewer))];
+   if(vids.length){const p=await state.client.from('profiles').select('id,pseudo,avatar_url').in('id',vids);(p.data||[]).forEach(u=>viewers.set(u.id,u));}
+  }catch(e){viewsOK=false;console.warn('Vues des stories indisponibles :',e.message||e);}
+ }
+ const seen=new Set();let showViews=false;
+ const markSeen=x=>{
+  if(mine||seen.has(x.id)||isDiscreet())return;
+  seen.add(x.id);
+  state.client.from('story_views').upsert({story_id:x.id,viewer:me},{onConflict:'story_id,viewer',ignoreDuplicates:true}).then(({error})=>{if(error)console.warn('Vue non enregistrée :',error.message);});
+ };
+ const viewsHTML=x=>{
+  const vs=views.filter(v=>v.story_id===x.id);
+  const btn=`<button type="button" class="btn sm ghost" id="story-views-btn" style="width:100%">👁 ${vs.length} vue${vs.length>1?'s':''} ${showViews?'▲':'▼'}</button>`;
+  if(!showViews)return btn;
+  const list=vs.length?vs.map(v=>{const u=viewers.get(v.viewer)||{id:v.viewer,pseudo:'Membre'};return `<div class="row" style="align-items:center;gap:10px;padding:6px 0">${avatar(u)}<div style="flex:1;min-width:0"><b>${esc(u.pseudo||'Membre')}</b></div><small style="color:var(--muted)">${esc(agoFr(v.viewed_at))}</small></div>`;}).join(''):'<small style="color:var(--muted)">Personne n’a encore vu cette story.</small>';
+  return btn+`<div style="max-height:28vh;overflow:auto;margin-top:8px">${list}</div>`;
+ };
  let i=0;
  const draw=()=>{
-  const x=data[i],mine=reactions.find(r=>r.story_id===x.id&&r.auteur===state.user.id);
+  const x=data[i],mineR=reactions.find(r=>r.story_id===x.id&&r.auteur===state.user.id);
+  markSeen(x);
   const choices=['❤️','😂','😍','🔥','👍'];
   const counts=choices.map(emoji=>({emoji,count:reactions.filter(r=>r.story_id===x.id&&r.reaction===emoji).length}));
-  $('#modal-root').innerHTML=`<div class="modal" id="story-modal"><div class="sheet" style="max-width:520px"><div class="row"><b>Story ${i+1}/${data.length}</b><span class="sp"></span><button class="icon-btn" id="story-close">✕</button></div>${x.media_type==='video'?`<video src="${esc(x.media_url)}" controls autoplay playsinline style="width:100%;max-height:65vh;object-fit:contain;border-radius:14px"></video>`:`<img src="${esc(x.media_url)}" alt="Story" style="width:100%;max-height:65vh;object-fit:contain;border-radius:14px">`}<div class="story-reaction-bar" style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0">${counts.map(c=>`<button type="button" class="btn sm ${mine?.reaction===c.emoji?'':'ghost'}" data-story-react="${c.emoji}" aria-label="Réagir ${c.emoji}">${c.emoji} ${c.count||''}</button>`).join('')}</div><div class="row"><button class="btn ghost" id="story-prev" ${i===0?'disabled':''}>Précédente</button><span class="sp"></span><button class="btn" id="story-next">${i===data.length-1?'Terminer':'Suivante'}</button></div></div></div>`;
+  const viewsBox=mine?`<div id="story-views-box" style="margin:0 0 12px">${viewsOK?viewsHTML(x):'<small style="color:var(--muted)">Vues indisponibles — exécute le SQL Stories dans Paramètres.</small>'}</div>`:'';
+  $('#modal-root').innerHTML=`<div class="modal" id="story-modal"><div class="sheet" style="max-width:520px"><div class="row"><b>Story ${i+1}/${data.length}</b><small style="color:var(--muted);margin-left:8px">${esc(agoFr(x.created_at))}</small><span class="sp"></span><button class="icon-btn" id="story-close">✕</button></div>${x.media_type==='video'?`<video src="${esc(x.media_url)}" controls autoplay playsinline style="width:100%;max-height:65vh;object-fit:contain;border-radius:14px"></video>`:`<img src="${esc(x.media_url)}" alt="Story" style="width:100%;max-height:65vh;object-fit:contain;border-radius:14px">`}<div class="story-reaction-bar" style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0">${counts.map(c=>`<button type="button" class="btn sm ${mineR?.reaction===c.emoji?'':'ghost'}" data-story-react="${c.emoji}" aria-label="Réagir ${c.emoji}">${c.emoji} ${c.count||''}</button>`).join('')}</div>${viewsBox}<div class="row"><button class="btn ghost" id="story-prev" ${i===0?'disabled':''}>Précédente</button><span class="sp"></span><button class="btn" id="story-next">${i===data.length-1?'Terminer':'Suivante'}</button></div></div></div>`;
   $('#story-close').onclick=()=>$('#modal-root').innerHTML='';
-  $('#story-prev').onclick=()=>{if(i>0){i--;draw();}};
-  $('#story-next').onclick=()=>{if(i<data.length-1){i++;draw();}else $('#modal-root').innerHTML='';};
+  $('#story-prev').onclick=()=>{if(i>0){i--;showViews=false;draw();}};
+  $('#story-next').onclick=()=>{if(i<data.length-1){i++;showViews=false;draw();}else $('#modal-root').innerHTML='';};
+  const vb=$('#story-views-box');
+  if(vb&&viewsOK)vb.addEventListener('click',e=>{if(!e.target.closest('#story-views-btn'))return;showViews=!showViews;vb.innerHTML=viewsHTML(x);});
   $('#story-modal').querySelectorAll('[data-story-react]').forEach(button=>button.addEventListener('click',async()=>{
    const emoji=button.dataset.storyReact,previous=reactions.find(r=>r.story_id===x.id&&r.auteur===state.user.id);
    button.disabled=true;
@@ -1727,6 +1825,7 @@ render.communaute=async()=>{await _renderCommunity();const feed=$('#feed');if(!f
 // Profile viewing: follow/unfollow and profile cover/avatar image selection.
 const _renderProfile=render.profil;
 render.profil=async()=>{await _renderProfile();const p=state.viewedProfile||state.profile;if(!p||!state.user)return;
+ if(state.viewedProfile&&p.id!==state.user.id){const col=$('#s-profil .profile-top > div:nth-child(2)');if(col&&!col.querySelector('.pstat')){const d=document.createElement('div');d.className='pstat'+(state.online.has(p.id)?' on':'');d.dataset.presence=p.id;d.style.marginTop='4px';d.textContent=lastSeenText(p.id);col.appendChild(d);}}
  if(state.viewedProfile&&p.id!==state.user.id){const {data}=await state.client.from('abonnements').select('de').eq('de',state.user.id).eq('a',p.id).maybeSingle();const box=$('#s-profil .profile-top');if(box){const b=document.createElement('button');b.className='btn sm';b.id='follow-toggle';b.dataset.followTarget=p.id;b.textContent=data?'✓ Abonné':'＋ Suivre';box.appendChild(b);}}
  else {const box=$('#profile-editor');if(box){const edit=$('#edit-profile');if(edit){const old=edit.onclick;edit.onclick=()=>{old?.();setTimeout(()=>{const form=$('#profile-form');if(!form||$('#profile-media-fields'))return;const extra=document.createElement('div');extra.id='profile-media-fields';extra.innerHTML='<label>Photo de profil depuis ton téléphone<input type="file" name="avatar_file" accept="image/*"></label><label>Image de couverture depuis ton téléphone<input type="file" name="cover_file" accept="image/*"></label>';form.insertBefore(extra,form.querySelector('button[type="submit"]'));},0);};}}
  }
