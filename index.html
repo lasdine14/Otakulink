@@ -1279,7 +1279,7 @@ render.communaute=async()=>{
   (likesRes.data||[]).forEach(x=>{counts[x.post_id]=(counts[x.post_id]||0)+1;if(x.user_id===state.user.id)liked.add(x.post_id);});
   if(!cr.error)(cr.data||[]).forEach(c=>(commentsByPost[c.post_id]??=[]).push(c));
   const commentUsers=[...new Set(Object.values(commentsByPost).flat().map(c=>c.auteur))];if(commentUsers.length)await fetchProfiles([...state.posts.map(p=>p.auteur),...commentUsers]);
-  $('#feed').innerHTML=state.posts.length?state.posts.map(p=>{const content=postTextAndImage(p.texte);const comments=commentsByPost[p.id]||[];return `<div class="card"><div class="post-head"><button type="button" class="profile-link" data-profile="${p.auteur}" aria-label="Voir le profil">${avatar(state.users.find(u=>u.id===p.auteur),'sm')}</button><div><b><button type="button" class="profile-link" data-profile="${p.auteur}">${esc(state.users.find(u=>u.id===p.auteur)?.pseudo||'Membre')}</button></b><small>${fmtDate(p.created_at)}</small></div></div><p>${esc(content.text)}</p>${content.url?(content.kind==='video'?`<video class="post-media" src="${esc(content.url)}" controls playsinline preload="metadata"></video>`:`<img class="post-media" src="${esc(content.url)}" alt="Image de publication" loading="lazy" referrerpolicy="no-referrer">`):''}<div class="post-actions" style="margin-top:12px"><button data-like="${p.id}" class="${liked.has(p.id)?'liked':''}">${liked.has(p.id)?'❤️':'🤍'} ${counts[p.id]||0}</button><button data-toggle-comments="${p.id}">💬 ${comments.length}</button><span class="sp"></span>${p.auteur!==state.user.id?`<button data-report-post="${p.id}" aria-label="Signaler">🚩</button>`:`<button data-delete-post="${p.id}" aria-label="Supprimer">🗑️</button>`}</div><div class="comment-list" id="comments-${p.id}" hidden>${comments.map(c=>`<div class="post-comment"><b>${esc(state.users.find(u=>u.id===c.auteur)?.pseudo||'Membre')}</b> ${esc(c.texte)}<small style="display:block">${fmtDate(c.created_at)}</small></div>`).join('')}<form class="comment-form" data-comment-form="${p.id}"><input name="texte" maxlength="500" placeholder="Écrire un commentaire…" required><button class="btn sm">Envoyer</button></form></div></div>`;}).join(''):empty('Pas encore de publication','Sois le premier à partager quelque chose avec la communauté.');
+  $('#feed').innerHTML=state.posts.length?state.posts.map(p=>{const content=postTextAndImage(p.texte);const comments=commentsByPost[p.id]||[];return `<div class="card"><div class="post-head"><button type="button" class="profile-link" data-profile="${p.auteur}" aria-label="Voir le profil">${avatar(state.users.find(u=>u.id===p.auteur),'sm')}</button><div><b><button type="button" class="profile-link" data-profile="${p.auteur}">${esc(state.users.find(u=>u.id===p.auteur)?.pseudo||'Membre')}</button></b><small>${fmtDate(p.created_at)}</small></div></div><p>${esc(content.text)}</p>${content.url?(content.kind==='video'?`<video class="post-media" src="${esc(content.url)}" controls playsinline preload="metadata"></video>`:`<img class="post-media" src="${esc(content.url)}" alt="Image de publication" loading="lazy" referrerpolicy="no-referrer">`):''}<div class="post-actions" style="margin-top:12px"><button data-like="${p.id}" class="${liked.has(p.id)?'liked':''}">${liked.has(p.id)?'❤️':'🤍'} ${counts[p.id]||0}</button><button data-toggle-comments="${p.id}">💬 ${comments.length}</button><span class="sp"></span>${p.auteur!==state.user.id?`<button data-report-post="${p.id}" aria-label="Signaler">🚩</button>`:`<button data-delete-post="${p.id}" aria-label="Supprimer">🗑️</button>`}</div><div class="comment-list" id="comments-${p.id}" hidden>${comments.map(c=>`<div class="post-comment${c.auteur===state.user.id?' mine':''}" data-cid="${c.id}"${c.auteur===state.user.id?' data-mine="1"':''}><b>${esc(state.users.find(u=>u.id===c.auteur)?.pseudo||'Membre')}</b> <span class="ctext">${esc(c.texte)}</span><small style="display:block">${fmtDate(c.created_at)}${c.auteur===state.user.id?' · ✏️ appuie pour modifier':''}</small></div>`).join('')}<form class="comment-form" data-comment-form="${p.id}"><input name="texte" maxlength="500" placeholder="Écrire un commentaire…" required><button class="btn sm">Envoyer</button></form></div></div>`;}).join(''):empty('Pas encore de publication','Sois le premier à partager quelque chose avec la communauté.');
 };
 render.connexions=async()=>{
   $('#s-connexions').innerHTML=`${topbar('Connexions','Gère tes demandes et tes relations.')}<div id="connection-content">${SUPABASE_READY?empty('Chargement…'):configNotice()}</div>`;
@@ -1456,7 +1456,7 @@ render.profil=async()=>{
   const viewing=state.viewedProfile||null;const p=viewing||state.profile||{};
   $('#s-profil').innerHTML=`<div class="banner" style="${p.cover_url?`background-image:linear-gradient(180deg,rgba(3,10,30,.08),rgba(3,10,30,.6)),url('${esc(p.cover_url)}');background-size:cover;background-position:center`:''}"></div><div class="profile-top">${avatar(p,'lg')}<div style="flex:1;min-width:200px"><h2 class="${proName(p.id)}">${esc(p.pseudo||'Mon profil')}</h2>${state.proIds.has(p.id)?'<div style="margin:3px 0"><span class="protag" style="margin-left:0">👑 Premium</span></div>':''}<div style="color:var(--muted)">@${esc(p.pseudo||'')}</div><p style="margin-top:6px">${esc(p.bio||'Ajoute une biographie à ton profil.')}</p><small style="color:var(--muted)">${esc(p.pays||'Pays non renseigné')}</small>${p.centres_interet?`<p style="margin-top:8px;font-size:13px">✨ ${esc(p.centres_interet)}</p>`:''}${p.animes_favoris?`<p style="margin-top:5px;font-size:13px">🎌 ${esc(p.animes_favoris)}</p>`:''}</div>${!viewing?'<button class="btn sm" id="edit-profile">✏️ Modifier</button><button class="btn sm ghost" data-go="connexions">🤝 Connexions</button><button class="btn sm ghost" data-go="parametres">⚙️ Paramètres</button>':`<button class="btn sm ghost" data-report-user="${p.id}">🚩 Signaler</button><button class="btn sm danger" data-block="${p.id}">Bloquer</button>`}</div><div id="profile-editor"></div><div class="card"><h3>Mes publications</h3><div id="my-posts">${empty('Chargement…')}</div></div>`;
   if($('#edit-profile'))$('#edit-profile').onclick=()=>{$('#profile-editor').innerHTML=`<div class="card"><h3>Modifier mon profil</h3><form id="profile-form"><label>Nom d'utilisateur<input name="username" maxlength="24" minlength="3" value="${esc(p.pseudo||'')}" required></label><label>Biographie<textarea name="bio" maxlength="240">${esc(p.bio||'')}</textarea></label><label>Pays<select name="country">${countryOptions(p.pays||'')}</select></label><label>Je suis<select name="genre"><option value="">—</option><option value="homme"${p.genre==='homme'?' selected':''}>Un homme</option><option value="femme"${p.genre==='femme'?' selected':''}>Une femme</option></select></label><label>Centres d’intérêt<input name="interests" maxlength="300" value="${esc(p.centres_interet||'')}" placeholder="Cosplay, dessin, jeux vidéo…"></label><label>Animes préférés<input name="anime" maxlength="500" value="${esc(p.animes_favoris||'')}" placeholder="Naruto, One Piece, Frieren…"></label><label>Adresse de ton avatar (image HTTPS)<input name="avatar" type="url" maxlength="500" value="${esc(p.avatar_url||'')}" placeholder="https://…"></label><small style="color:var(--muted)">Colle le lien direct d’une image. Laisse vide pour revenir à ton initiale.</small><button class="btn block" style="margin-top:12px">Enregistrer</button></form></div>`;};
-  if(state.client){const {data,error}=await state.client.from('posts').select('id,texte,created_at').eq('auteur',viewing?.id||state.user.id).order('created_at',{ascending:false});$('#my-posts').innerHTML=error?empty('Impossible de charger les publications'):data?.length?data.map(x=>`<div class="comment">${esc(x.texte)}<small style="display:block;color:var(--muted)">${fmtDate(x.created_at)}</small>${!viewing?`<button class="btn sm danger" data-delete-post="${x.id}">Supprimer</button>`:''}</div>`).join(''):empty('Aucune publication pour le moment');}
+  if(state.client){const {data,error}=await state.client.from('posts').select('id,texte,created_at').eq('auteur',viewing?.id||state.user.id).order('created_at',{ascending:false});$('#my-posts').innerHTML=error?empty('Impossible de charger les publications'):data?.length?data.map(x=>{const c=postTextAndImage(x.texte);const media=c.url?(c.kind==='video'?`<video src="${esc(c.url)}#t=0.1" preload="metadata" playsinline controls></video>`:`<img src="${esc(c.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`):'';return `<div class="my-post">${media?`<div class="mp-media">${media}</div>`:''}<div class="mp-body"><p>${c.text?esc(c.text):'<i>Sans texte</i>'}</p><div class="mp-foot"><small>${fmtDate(x.created_at)}</small>${!viewing?`<button class="mp-del" data-delete-post="${x.id}" aria-label="Supprimer">🗑️ Supprimer</button>`:''}</div></div></div>`;}).join(''):empty('Aucune publication pour le moment');}
 };
 render.parametres=async()=>{
   const blockedIds=[...state.blockedByMe];
@@ -1558,12 +1558,13 @@ function openComposer(){
       const d=await olVideoSeconds(original);
       if(d!==null&&d>180.5)throw Error('Cette vidéo dure '+olFmtDuration(d)+' : maximum 3 minutes.');
      }
+     var __tr=null;if(original.type.startsWith('video/'))__tr=await olAskTrim(original);
      const path=`${state.user.id}/${Date.now()}-${crypto.randomUUID()}.${uploadFile.name.split('.').pop().toLowerCase()}`;
      const {error}=await state.client.storage.from('otakulink-media').upload(path,uploadFile,{cacheControl:'3600',upsert:false,contentType:uploadFile.type});
      if(error)throw Error('Échec Storage : '+(error.message||'Failed to fetch')+'. Vérifie le SQL Storage et ta connexion.');
      uploadedMediaUrl=state.client.storage.from('otakulink-media').getPublicUrl(path).data?.publicUrl||'';
      if(!uploadedMediaUrl)throw Error('Média envoyé, mais URL publique introuvable.');
-     content+=`${content?'\n\n':''}[[media:${uploadFile.type.startsWith('video/')?'video':'image'}:${uploadedMediaUrl}]]`;
+     content+=`${content?'\n\n':''}[[media:${uploadFile.type.startsWith('video/')?'video':'image'}:${uploadedMediaUrl}${__tr?'#t='+__tr.s+','+__tr.e:''}]]`;
     }
     const {data:created,error}=await state.client.from('posts').insert({auteur:state.user.id,texte:content,categorie:'general'}).select('id,auteur,texte,categorie,created_at').single();
     if(error)throw Error('Publication impossible : '+error.message);
@@ -1659,14 +1660,14 @@ document.addEventListener('submit',async e=>{
   if(!state.client||!state.user)return toast('Connecte-toi pour commenter.');
   const postId=form.dataset.commentForm,field=form.querySelector('input[name="texte"]'),texte=field?.value.trim();if(!texte)return;
   const btn=form.querySelector('button');if(btn)btn.disabled=true;
-  const {error}=await state.client.from('commentaires').insert({post_id:postId,auteur:state.user.id,texte});
+  const {data:ins,error}=await state.client.from('commentaires').insert({post_id:postId,auteur:state.user.id,texte}).select('id').maybeSingle();
   if(error){toast('Commentaire impossible : '+error.message);if(btn)btn.disabled=false;return;}
   const post=state.posts.find(x=>x.id===postId);if(post)await createOtakuNotification(post.auteur,'comment',post.id);
   const commentBox=document.getElementById('comments-'+postId);
   if(commentBox){
-    const item=document.createElement('div');item.className='post-comment';
+    const item=document.createElement('div');item.className='post-comment mine';if(ins&&ins.id){item.dataset.cid=ins.id;item.dataset.mine='1';}
     const author=document.createElement('b');author.textContent=state.profile?.pseudo||state.user.email?.split('@')[0]||'Moi';
-    item.append(author,document.createTextNode(' '+texte));
+    const ct=document.createElement('span');ct.className='ctext';ct.textContent=texte;item.append(author,document.createTextNode(' '),ct);
     const date=document.createElement('small');date.style.display='block';date.textContent='À l’instant';item.appendChild(date);
     const commentForm=commentBox.querySelector('form');commentBox.insertBefore(item,commentForm||null);commentBox.hidden=false;
   }
@@ -1861,7 +1862,23 @@ async function renderStoriesTray(){
 async function openStoryComposer(){
  const file=await new Promise(resolve=>{const i=document.createElement('input');i.type='file';i.accept='image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime';i.onchange=()=>resolve(i.files?.[0]||null);i.click();});
  if(!file)return;
- try{const url=await uploadOtakuFile(file,'stories');const {error}=await state.client.from('stories').insert({auteur:state.user.id,media_url:url,media_type:file.type.startsWith('video/')?'video':'image'});if(error)throw error;toast('Story publiée. Elle disparaîtra après 24 heures.');await renderStoriesTray();}catch(e){toast(e.message||'Impossible de publier la story.');}
+ const isVid=file.type.startsWith('video/'),local=URL.createObjectURL(file);let audioFile=null,getTrim=()=>null;
+ $('#modal-root').innerHTML=`<div class="modal" id="sc-modal"><div class="sheet" style="max-width:520px"><div class="row"><b>Nouvelle story</b><span class="sp"></span><button class="icon-btn" id="sc-x">✕</button></div>${isVid?`<video id="sc-v" src="${local}" playsinline controls style="width:100%;max-height:36vh;object-fit:contain;border-radius:14px;background:#000"></video>`:`<img src="${local}" alt="" style="width:100%;max-height:36vh;object-fit:contain;border-radius:14px">`}<input id="sc-text" maxlength="120" placeholder="✍️ Écris quelque chose sur ta story…" style="width:100%;margin-top:10px">${isVid?`<div style="margin-top:10px"><small>✂️ Couper : <b id="sc-tl"></b></small><label style="display:block">Début<input type="range" id="sc-s" min="0" max="0" step="0.1" value="0" style="width:100%"></label><label style="display:block">Fin<input type="range" id="sc-e" min="0" max="0" step="0.1" value="0" style="width:100%"></label></div>`:''}<div style="margin-top:10px;display:grid;gap:8px"><button type="button" class="btn ghost sm" id="sc-aud">🎵 Ajouter un son</button><small id="sc-an" style="color:var(--muted)"></small>${isVid?`<label class="row" style="gap:8px"><input type="checkbox" id="sc-keep" checked> Garder le son d’origine</label>`:''}</div><button class="btn" id="sc-go" style="width:100%;margin-top:12px">Publier la story</button></div></div>`;
+ const close=()=>{$('#modal-root').innerHTML='';URL.revokeObjectURL(local);};
+ $('#sc-x').onclick=close;
+ if(isVid)getTrim=olBindTrim($('#sc-v'),$('#sc-s'),$('#sc-e'),$('#sc-tl'));
+ $('#sc-aud').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='audio/*';i.onchange=()=>{const f=i.files?.[0];if(!f)return;if(f.size>10*1024*1024)return toast('Son trop lourd : maximum 10 Mo.');audioFile=f;$('#sc-an').textContent='🎵 '+f.name;const k=$('#sc-keep');if(k)k.checked=false;};i.click();};
+ $('#sc-go').onclick=async()=>{
+  const btn=$('#sc-go');btn.disabled=true;btn.textContent='Publication…';
+  try{
+   let url=await uploadOtakuFile(file,'stories');const meta={},tx=$('#sc-text').value.trim(),tr=getTrim(),keep=$('#sc-keep');
+   if(tx)meta.x=tx;if(audioFile)meta.a=await olUploadAudio(audioFile);if(isVid&&keep&&!keep.checked)meta.m=1;
+   const parts=[];if(tr)parts.push('t='+tr.s+','+tr.e);if(Object.keys(meta).length)parts.push('olx='+encodeURIComponent(JSON.stringify(meta)));
+   if(parts.length)url+='#'+parts.join('&');
+   const {error}=await state.client.from('stories').insert({auteur:state.user.id,media_url:url,media_type:isVid?'video':'image'});if(error)throw error;
+   close();toast('Story publiée. Elle disparaîtra après 24 heures.');await renderStoriesTray();
+  }catch(e){btn.disabled=false;btn.textContent='Publier la story';toast(e.message||'Impossible de publier la story.');}
+ };
 }
 async function viewStories(uid){
  const me=state.user.id,mine=uid===me;
@@ -1901,8 +1918,8 @@ async function viewStories(uid){
   const choices=['❤️','😂','😍','🔥','👍'];
   const counts=choices.map(emoji=>({emoji,count:reactions.filter(r=>r.story_id===x.id&&r.reaction===emoji).length}));
   const viewsBox=mine?`<div id="story-views-box" style="margin:0 0 12px">${viewsOK?viewsHTML(x):'<small style="color:var(--muted)">Vues indisponibles — exécute le SQL Stories dans Paramètres.</small>'}</div>`:'';
-  $('#modal-root').innerHTML=`<div class="modal" id="story-modal"><div class="sheet" style="max-width:520px"><div class="row"><b>Story ${i+1}/${data.length}</b><small style="color:var(--muted);margin-left:8px">${esc(agoFr(x.created_at))}</small><span class="sp"></span><button class="icon-btn" id="story-close">✕</button></div>${x.media_type==='video'?`<video src="${esc(x.media_url)}" controls autoplay playsinline style="width:100%;max-height:65vh;object-fit:contain;border-radius:14px"></video>`:`<img src="${esc(x.media_url)}" alt="Story" style="width:100%;max-height:65vh;object-fit:contain;border-radius:14px">`}<div class="story-reaction-bar" style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0">${counts.map(c=>`<button type="button" class="btn sm ${mineR?.reaction===c.emoji?'':'ghost'}" data-story-react="${c.emoji}" aria-label="Réagir ${c.emoji}">${c.emoji} ${c.count||''}</button>`).join('')}</div>${viewsBox}<div class="row"><button class="btn ghost" id="story-prev" ${i===0?'disabled':''}>Précédente</button><span class="sp"></span><button class="btn" id="story-next">${i===data.length-1?'Terminer':'Suivante'}</button></div></div></div>`;
-  $('#story-close').onclick=()=>$('#modal-root').innerHTML='';
+  $('#modal-root').innerHTML=`<div class="modal" id="story-modal"><div class="sheet" style="max-width:520px"><div class="row"><b>Story ${i+1}/${data.length}</b><small style="color:var(--muted);margin-left:8px">${esc(agoFr(x.created_at))}</small><span class="sp"></span><button class="icon-btn" id="story-close">✕</button></div>${olStoryMedia(x)}<div class="story-reaction-bar" style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin:12px 0">${counts.map(c=>`<button type="button" class="btn sm ${mineR?.reaction===c.emoji?'':'ghost'}" data-story-react="${c.emoji}" aria-label="Réagir ${c.emoji}">${c.emoji} ${c.count||''}</button>`).join('')}</div>${viewsBox}<div class="row"><button class="btn ghost" id="story-prev" ${i===0?'disabled':''}>Précédente</button><span class="sp"></span><button class="btn" id="story-next">${i===data.length-1?'Terminer':'Suivante'}</button></div></div></div>`;
+  $('#story-close').onclick=()=>$('#modal-root').innerHTML='';olStoryPlay();
   $('#story-prev').onclick=()=>{if(i>0){i--;showViews=false;draw();}};
   $('#story-next').onclick=()=>{if(i<data.length-1){i++;showViews=false;draw();}else $('#modal-root').innerHTML='';};
   const vb=$('#story-views-box');
@@ -2485,8 +2502,8 @@ let otPlusQuestions=[
  {q:'Quel est le nom du frère de Sasuke ?',o:['Itachi','Shisui','Madara'],a:0,why:'Itachi est le frère aîné de Sasuke.'},
  {q:'Dans Jujutsu Kaisen, qui partage son corps avec Yuji ?',o:['Sukuna','Gojo','Geto'],a:0,why:'Yuji devient le réceptacle de Ryomen Sukuna.'}
 ];
-function otPlusShell(){return `<div class="topbar"><div><h1>⛩️ Otaku+</h1><p>Découvre, progresse et participe à la communauté.</p></div><span class="sp"></span><span class="op-xp-pill">⚡ ${otPlusData().xp} XP</span></div><div class="op-tabs"><button class="op-tab active" data-op-tab="catalogue">🎌 Anime/Manga</button><button class="op-tab" data-op-tab="defi">📆 Défi du jour</button><button class="op-tab" data-op-tab="progression">🏆 Progression</button><button class="op-tab" data-op-tab="quiz">🧠 Quiz</button><button class="op-tab" data-op-tab="events">📅 Événements</button><button class="op-tab" data-op-tab="ranking">🏆 Classement</button><button class="op-tab" data-op-tab="card">🪪 Ma carte</button></div><div id="op-cloud-notice">${opSetupNotice()}</div><div id="op-panel"></div>`}
-function renderOtakuPlus(){{const K=window.__opKeep||(window.__opKeep={});for(const k in K)delete K[k];}const host=$('#s-otakuplus');if(!host||!state.user)return;const tab=host.dataset.opTab||'catalogue';host.innerHTML=otPlusShell();host.dataset.opTab=tab;host.querySelectorAll('[data-op-tab]').forEach(b=>b.classList.toggle('active',b.dataset.opTab===tab));const panel=$('#op-panel');if(tab==='catalogue')opRenderCatalog(panel);if(tab==='defi')opRenderDefi(panel);if(tab==='progression')opRenderProgress(panel);if(tab==='quiz')opRenderQuiz(panel);if(tab==='events')opRenderEvents(panel);if(tab==='ranking')opRenderRanking(panel);if(tab==='card')opRenderCard(panel);}
+function otPlusShell(){return `<div class="topbar"><div><h1>⛩️ Otaku+</h1><p>Découvre, progresse et participe à la communauté.</p></div><span class="sp"></span><span class="op-xp-pill">⚡ ${otPlusData().xp} XP</span></div><div class="op-tabs"><button class="op-tab active" data-op-tab="catalogue">🎌 Anime/Manga</button><button class="op-tab" data-op-tab="defi">📆 Défi du jour</button><button class="op-tab" data-op-tab="progression">🏆 Progression</button><button class="op-tab" data-op-tab="quiz">🧠 Quiz</button><button class="op-tab" data-op-tab="events">📅 Événements</button><button class="op-tab" data-op-tab="ranking">🏆 Classement</button><button class="op-tab" data-op-tab="gacha">🎴 Invocation</button><button class="op-tab" data-op-tab="card">🪪 Ma carte</button></div><div id="op-cloud-notice">${opSetupNotice()}</div><div id="op-panel"></div>`}
+function renderOtakuPlus(){{const K=window.__opKeep||(window.__opKeep={});for(const k in K)delete K[k];}const host=$('#s-otakuplus');if(!host||!state.user)return;const tab=host.dataset.opTab||'catalogue';host.innerHTML=otPlusShell();host.dataset.opTab=tab;host.querySelectorAll('[data-op-tab]').forEach(b=>b.classList.toggle('active',b.dataset.opTab===tab));const panel=$('#op-panel');if(tab==='catalogue')opRenderCatalog(panel);if(tab==='defi')opRenderDefi(panel);if(tab==='progression')opRenderProgress(panel);if(tab==='quiz')opRenderQuiz(panel);if(tab==='events')opRenderEvents(panel);if(tab==='ranking')opRenderRanking(panel);if(tab==='card')opRenderCard(panel);if(tab==='gacha')opRenderGacha(panel);}
 /* ===== Nouveaux mangas : bande d'affiches (chargée en arrière-plan) ===== */
 let opNewMangaCache={t:0,fresh:[],soon:[]};
 const opMonthFmt=new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'});
@@ -2665,7 +2682,7 @@ async function opRenderEvents(panel){panel.innerHTML=`<div class="card"><div cla
 async function opCreateEvent(){const title=prompt('Nom de l’événement (3 à 90 caractères) :');if(!title?.trim()||title.trim().length<3)return;const date=prompt('Date (AAAA-MM-JJ) :',otPlusToday());if(!date||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)||date<otPlusToday())return toast('Date invalide.');const type=prompt('Type (Débat, Quiz, Visionnage…) :','Débat')||'Communauté';const time=prompt('Heure (facultatif, ex. 18:00) :','18:00')||'';const place=prompt('Lieu ou lien (facultatif) :','En ligne')||'En ligne';const desc=prompt('Description (facultatif) :','')||'';const {error}=await state.client.from('otaku_plus_events').insert({creator:state.user.id,title:title.trim(),event_type:type.slice(0,40),event_date:date,event_time:time.slice(0,20),place:place.slice(0,120),description:desc.slice(0,500)});if(error){toast('Publication impossible : migration SQL à vérifier.');return;}toast('Événement publié pour la communauté !');renderOtakuPlus();}
 
 async function opRenderRanking(panel){
- panel.innerHTML=`<div class="card"><h3>🏆 Classement des otakus</h3><p class="op-note">Les points affichés sont calculés par Supabase. Les récompenses sont limitées par compte et par période.</p><div id="op-ranking-list" class="op-ranking-list"><div class="op-empty">Chargement du classement…</div></div></div><div class="card"><h3>🌍 Défis communautaires</h3><p class="op-note">Rejoins les défis collectifs : quand l’objectif est atteint, récupère tes XP et ton badge.</p><div id="op-challenges-list"><div class="op-empty">Chargement des défis…</div></div></div>`;
+ panel.innerHTML=`<div class="card"><h3>🏆 Classement des otakus</h3><p class="op-note">Les points affichés sont calculés par Supabase. Les récompenses sont limitées par compte et par période.</p><div class="op-prizes"><b>🎁 Récompenses</b><span>🥇 👑 Légende · cadre or</span><span>🥈 ⚔️ Champion · cadre argent</span><span>🥉 🔥 Maître · cadre bronze</span><span>4e et 5e ⭐ Élite</span></div><div id="op-ranking-list" class="op-ranking-list"><div class="op-empty">Chargement du classement…</div></div></div><div class="card"><h3>🌍 Défis communautaires</h3><p class="op-note">Rejoins les défis collectifs : quand l’objectif est atteint, récupère tes XP et ton badge.</p><div id="op-challenges-list"><div class="op-empty">Chargement des défis…</div></div></div>`;
  try{
   const today=otPlusToday(),since=new Date(Date.now()-7*864e5).toISOString().slice(0,10);
   const loadChallenges=async()=>{let r=await state.client.from('otaku_plus_challenges').select('id,title,description,target_members,ends_on,reward_xp,reward_badge').gte('ends_on',since).order('ends_on',{ascending:true});if(r.error)r=await state.client.from('otaku_plus_challenges').select('id,title,description,target_members,ends_on').gte('ends_on',today).order('ends_on',{ascending:true});return r;};
@@ -2678,7 +2695,7 @@ async function opRenderRanking(panel){
   if(!profileResult.error)profiles=profileResult.data||[];else console.warn('Otaku+ profils classement:',profileResult.error.message);
   const profileMap=new Map(profiles.map(x=>[x.id,x]));
   const rankRows=(xpRows||[]).map(x=>state.isAdmin&&x.user_id===state.user.id&&Number(x.xp)<850?{...x,xp:850}:x).sort((a,b)=>(Number(b.xp)||0)-(Number(a.xp)||0));
-  $('#op-ranking-list').innerHTML=rankRows.length?rankRows.map((x,i)=>{const u=profileMap.get(x.user_id)||{},me=x.user_id===state.user.id;return `<div class="op-rank-row ${me?'is-me':''}"><b class="op-rank-number">${i===0?'🥇':i===1?'🥈':i===2?'🥉':i+1}</b>${u.avatar_url?`<img class="op-rank-avatar" src="${esc(u.avatar_url)}" alt="" onerror="this.style.display='none'">`:`<span class="op-rank-avatar">${esc((u.pseudo||'O').slice(0,1).toUpperCase())}</span>`}<span class="op-rank-name">${esc(u.pseudo||'Membre')}${me?' · Toi':''}</span><b class="op-rank-xp">${Number(x.xp)||0} XP</b></div>`}).join(''):'<div class="op-empty">Le classement est vide. Gagne les premiers XP !</div>';
+  $('#op-ranking-list').innerHTML=rankRows.length?rankRows.map((x,i)=>{const u=profileMap.get(x.user_id)||{},me=x.user_id===state.user.id;return `<div class="op-rank-row ${me?'is-me':''} ${i<5?'top top'+(i+1):''}"><b class="op-rank-number">${i===0?'🥇':i===1?'🥈':i===2?'🥉':i+1}</b>${u.avatar_url?`<img class="op-rank-avatar" src="${esc(u.avatar_url)}" alt="" onerror="this.style.display='none'">`:`<span class="op-rank-avatar">${esc((u.pseudo||'O').slice(0,1).toUpperCase())}</span>`}<span class="op-rank-name">${esc(u.pseudo||'Membre')}${me?' · Toi':''}${i<5?`<small class="op-title">${['👑 Légende','⚔️ Champion','🔥 Maître','⭐ Élite','⭐ Élite'][i]}</small>`:''}</span><b class="op-rank-xp">${Number(x.xp)||0} XP</b></div>`}).join(''):'<div class="op-empty">Le classement est vide. Gagne les premiers XP !</div>';
   const ids=(challenges||[]).map(x=>x.id);let members=[];if(ids.length){const m=await state.client.from('otaku_plus_challenge_members').select('challenge_id,user_id').in('challenge_id',ids);if(m.error)throw m.error;members=m.data||[];}
   const claims=new Map((opChallengeClaims||[]).map(x=>[x.challenge_id,x]));
   $('#op-challenges-list').innerHTML=challenges?.length?challenges.map(c=>{
@@ -3351,7 +3368,7 @@ function opSwitchTab(next){
   const k=K[next],volatile=next==='ranking'||next==='events'||next==='catalogue';
   if(k&&!(volatile&&Date.now()-k.at>60000)){panel.replaceChildren(k.frag);panel.onclick=k.onclick;delete K[next];if(sc){const jump=()=>sc.scrollTo({top:k.y,behavior:'instant'});jump();requestAnimationFrame(jump);}return;}
   if(sc)sc.scrollTo({top:0,behavior:'instant'});
-  const fn={catalogue:opRenderCatalog,defi:opRenderDefi,progression:opRenderProgress,quiz:opRenderQuiz,events:opRenderEvents,ranking:opRenderRanking,card:opRenderCard}[next];
+  const fn={catalogue:opRenderCatalog,defi:opRenderDefi,progression:opRenderProgress,quiz:opRenderQuiz,events:opRenderEvents,ranking:opRenderRanking,card:opRenderCard,gacha:opRenderGacha}[next];
   if(fn)fn(panel);
 }
 {const _f=window.fetch.bind(window),cache=new Map();
@@ -3697,6 +3714,147 @@ function olRecoveryForm(){
     leave();
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape')hideExit();});
+})();
+
+;/* ===== v2 : commentaires modifiables + Invocation Otaku ===== */
+
+/* ===== Commentaires : modifier / supprimer les siens ===== */
+(function(){
+ function close(){document.querySelectorAll('.cm-ov').forEach(n=>n.remove());}
+ function open(html){close();const ov=document.createElement('div');ov.className='cm-ov';ov.innerHTML='<div class="cm-sheet">'+html+'</div>';ov.addEventListener('click',e=>{if(e.target===ov)close();});document.body.appendChild(ov);return ov;}
+ function bump(pid,d){if(!pid)return;const t=document.querySelector('[data-toggle-comments="'+pid+'"]');if(t){const m=(t.textContent||'').match(/(\d+)/),c=m?Number(m[1]):0;t.textContent='💬 '+Math.max(0,c+d);}}
+ const DENIED='Action refusée par la base. Exécute commentaires-policies.sql dans Supabase (SQL Editor).';
+ document.addEventListener('click',function(e){
+  const c=e.target.closest&&e.target.closest('.post-comment[data-mine="1"][data-cid]');
+  if(!c)return;
+  e.preventDefault();e.stopPropagation();
+  const cid=c.dataset.cid,list=c.closest('.comment-list'),pid=list&&list.id?list.id.replace('comments-',''):'';
+  const txt=(c.querySelector('.ctext')||{}).textContent||'';
+  const ov=open('<b class="cm-t">Ton commentaire</b><p class="cm-q"></p><button class="cm-b primary" data-a="edit">✏️ Modifier</button><button class="cm-b danger" data-a="del">🗑️ Supprimer</button><button class="cm-b ghost" data-a="x">Annuler</button>');
+  ov.querySelector('.cm-q').textContent=txt;
+  const sheet=ov.querySelector('.cm-sheet');let armed=false;
+  sheet.addEventListener('click',async function(ev){
+   const b=ev.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;
+   if(a==='x'){close();return;}
+   if(!state.client||!state.user){toast('Connecte-toi.');return;}
+   if(a==='del'){
+    if(!armed){armed=true;b.textContent='Confirmer la suppression';return;}
+    b.disabled=true;
+    const {data,error}=await state.client.from('commentaires').delete().eq('id',cid).eq('auteur',state.user.id).select('id');
+    if(error||!data||!data.length){b.disabled=false;toast(DENIED);return;}
+    document.querySelectorAll('.post-comment[data-cid="'+cid+'"]').forEach(n=>n.remove());
+    bump(pid,-1);close();toast('Commentaire supprimé.');return;
+   }
+   if(a==='edit'){
+    sheet.innerHTML='<b class="cm-t">Modifier le commentaire</b><textarea maxlength="500"></textarea><button class="cm-b primary" data-a="save">Enregistrer</button><button class="cm-b ghost" data-a="x">Annuler</button>';
+    const ta=sheet.querySelector('textarea');ta.value=txt;setTimeout(()=>{try{ta.focus();}catch(_){}} ,50);return;
+   }
+   if(a==='save'){
+    const nv=(sheet.querySelector('textarea').value||'').trim();if(!nv){toast('Le commentaire ne peut pas être vide.');return;}
+    b.disabled=true;
+    const {data,error}=await state.client.from('commentaires').update({texte:nv}).eq('id',cid).eq('auteur',state.user.id).select('id');
+    if(error||!data||!data.length){b.disabled=false;toast(DENIED);return;}
+    document.querySelectorAll('.post-comment[data-cid="'+cid+'"] .ctext').forEach(n=>n.textContent=nv);
+    close();toast('Commentaire modifié.');
+   }
+  });
+ },true);
+})();
+
+/* ===== Otaku+ : Invocation (collection de personnages, 100 % hors ligne) ===== */
+(function(){
+ const GC=[
+  ['Naruto Uzumaki','Naruto','🍥','C'],['Usopp','One Piece','🎯','C'],['Yamcha','Dragon Ball','🐺','C'],['Tanjiro Kamado','Demon Slayer','🌊','C'],
+  ['Deku','My Hero Academia','💚','C'],['Chopper','One Piece','🦌','C'],['Krillin','Dragon Ball','🥋','C'],['Nezuko Kamado','Demon Slayer','🎋','C'],
+  ['Asta','Black Clover','⚔️','C'],['Rock Lee','Naruto','💪','C'],['Gon Freecss','Hunter x Hunter','🎣','C'],['Edward Elric','Fullmetal Alchemist','⚙️','C'],
+  ['Inuyasha','Inuyasha','🐕','C'],['Natsu Dragneel','Fairy Tail','🔥','C'],['Totoro','Mon voisin Totoro','🌳','C'],
+  ['Zenitsu Agatsuma','Demon Slayer','⚡','R'],['Sanji','One Piece','🚬','R'],['Roronoa Zoro','One Piece','🗡️','R'],['Kakashi Hatake','Naruto','📖','R'],
+  ['Vegeta','Dragon Ball','👑','R'],['Light Yagami','Death Note','📓','R'],['Mikasa Ackerman','L’Attaque des Titans','🧣','R'],['Rem','Re:Zero','💙','R'],
+  ['Megumin','KonoSuba','💥','R'],['Shoto Todoroki','My Hero Academia','❄️','R'],
+  ['Itachi Uchiha','Naruto','🌙','SR'],['Eren Yeager','L’Attaque des Titans','🦅','SR'],['Lelouch','Code Geass','♟️','SR'],['Spike Spiegel','Cowboy Bebop','🚀','SR'],
+  ['L','Death Note','🍰','SR'],['Saitama','One-Punch Man','👊','SR'],['Levi Ackerman','L’Attaque des Titans','🧹','SR'],['Killua Zoldyck','Hunter x Hunter','🛹','SR'],
+  ['Goku Ultra Instinct','Dragon Ball Super','🌌','SSR'],['Luffy Gear 5','One Piece','☀️','SSR'],['Madara Uchiha','Naruto','🔴','SSR'],['Satoru Gojo','Jujutsu Kaisen','👁️','SSR']
+ ];
+ const LBL={C:'Commun',R:'Rare',SR:'Épique',SSR:'Légendaire'},PER_DAY=3;
+ const key=()=>'otakulink_gacha_v1_'+((state.user&&state.user.id)||'guest');
+ const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+ function load(){try{const v=JSON.parse(localStorage.getItem(key())||'{}');return {day:v.day||'',used:v.used||0,cards:v.cards||{}};}catch(_){return {day:'',used:0,cards:{}};}}
+ function save(v){try{localStorage.setItem(key(),JSON.stringify(v));}catch(_){}}
+ const left=v=>v.day===today()?Math.max(0,PER_DAY-v.used):PER_DAY;
+ function roll(){const r=Math.random()*100,rar=r<3?'SSR':r<14?'SR':r<42?'R':'C';const pool=[];GC.forEach((c,i)=>{if(c[3]===rar)pool.push(i);});return pool[Math.floor(Math.random()*pool.length)];}
+ window.opRenderGacha=function(panel,last,isNew){
+  const v=load(),n=left(v),have=Object.keys(v.cards).length;
+  let stage='<div class="gc-card gc-back">?</div>';
+  if(typeof last==='number'){const c=GC[last];stage='<div class="gc-card gc-reveal r-'+c[3]+'"><em>'+LBL[c[3]]+'</em><span class="gc-emoji">'+c[2]+'</span><b>'+esc(c[0])+'</b><small>'+esc(c[1])+'</small><u>'+(isNew?'NOUVEAU !':'Doublon ×'+v.cards[last])+'</u></div>';}
+  panel.innerHTML='<div class="card gc-hero"><h3>🎴 Invocation Otaku</h3><p class="op-note">'+PER_DAY+' invocations gratuites par jour. Collectionne les '+GC.length+' personnages, même sans connexion.</p><div class="gc-stage">'+stage+'</div><button class="btn" data-gc-go'+(n?'':' disabled')+'>'+(n?'✨ Invoquer ('+n+' restante'+(n>1?'s':'')+')':'🌙 Reviens demain')+'</button></div>'
+   +'<div class="card"><h3>📖 Ma collection <small>'+have+'/'+GC.length+'</small></h3><div class="gc-bar"><i style="width:'+(have/GC.length*100)+'%"></i></div><div class="gc-grid">'
+   +GC.map((c,i)=>{const k=v.cards[i];return k?'<div class="gc-mini r-'+c[3]+'"><span>'+c[2]+'</span><b>'+esc(c[0])+'</b><small>'+esc(c[1])+(k>1?' · ×'+k:'')+'</small></div>':'<div class="gc-mini lock"><span>❔</span><b>???</b><small>'+LBL[c[3]]+'</small></div>';}).join('')
+   +'</div></div>';
+  panel.onclick=function(e){
+   if(!e.target.closest('[data-gc-go]'))return;
+   const w=load();if(left(w)<=0)return;
+   if(w.day!==today()){w.day=today();w.used=0;}
+   const i=roll(),fresh=!w.cards[i];w.used+=1;w.cards[i]=(w.cards[i]||0)+1;save(w);
+   try{if(GC[i][3]==='SSR'||GC[i][3]==='SR')navigator.vibrate&&navigator.vibrate([60,40,60]);}catch(_){}
+   window.opRenderGacha(panel,i,fresh);
+  };
+ };
+})();
+
+
+/* ===== v3 : stories (texte/son/coupe), coupe des vidéos de publication, guide d'accueil ===== */
+function olFmtT(t){t=Math.max(0,Number(t)||0);return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');}
+function olBindTrim(v,sEl,eEl,lbl){
+ let dur=0;
+ const upd=()=>{let s=Number(sEl.value),e=Number(eEl.value);if(e-s<1){if(document.activeElement===sEl){s=Math.max(0,e-1);sEl.value=s;}else{e=Math.min(dur,s+1);eEl.value=e;}}lbl.textContent=olFmtT(s)+' → '+olFmtT(e)+' ('+Math.round(e-s)+' s)';};
+ const init=()=>{dur=v.duration||0;if(!isFinite(dur)||!dur)return;sEl.max=eEl.max=dur;sEl.value=0;eEl.value=dur;upd();};
+ v.addEventListener('loadedmetadata',init);if(v.readyState>=1)init();
+ sEl.oninput=()=>{upd();try{v.currentTime=Number(sEl.value);}catch(_){}};
+ eEl.oninput=()=>{upd();try{v.currentTime=Math.max(0,Number(eEl.value)-1);}catch(_){}};
+ v.addEventListener('timeupdate',()=>{if(dur&&v.currentTime>=Number(eEl.value)-0.05){v.pause();try{v.currentTime=Number(sEl.value);}catch(_){}}});
+ return ()=>{const s=Number(sEl.value),e=Number(eEl.value);if(!dur||(s<0.3&&e>dur-0.3))return null;return {s:+s.toFixed(1),e:+e.toFixed(1)};};
+}
+async function olUploadAudio(file){
+ const ext=(file.name.split('.').pop()||'mp3').toLowerCase().replace(/[^a-z0-9]/g,'');
+ const path=`${state.user.id}/stories/${Date.now()}-${crypto.randomUUID()}.${ext}`;
+ const {error}=await state.client.storage.from('otakulink-media').upload(path,file,{cacheControl:'3600',upsert:false,contentType:file.type||'audio/mpeg'});
+ if(error)throw new Error('Envoi du son impossible : '+error.message+' (exécute audio-bucket.sql dans Supabase).');
+ return state.client.storage.from('otakulink-media').getPublicUrl(path).data.publicUrl;
+}
+function olStoryUnpack(u){u=String(u||'');const i=u.indexOf('#');if(i<0)return {src:u,meta:{}};const h=new URLSearchParams(u.slice(i+1));let meta={};try{meta=JSON.parse(h.get('olx')||'{}')||{};}catch(_){}const t=h.get('t');return {src:u.slice(0,i)+(t?'#t='+t:''),meta};}
+function olStoryMedia(x){
+ const u=olStoryUnpack(x.media_url),m=u.meta,aud=m.a?safeImageUrl(m.a):'';
+ const media=x.media_type==='video'?`<video src="${esc(u.src)}" controls autoplay playsinline ${m.m?'muted':''}></video>`:`<img src="${esc(u.src)}" alt="Story">`;
+ return `<div class="sv-wrap">${media}${m.x?`<div class="sv-text">${esc(String(m.x).slice(0,120))}</div>`:''}${aud?`<audio id="sv-aud" src="${esc(aud)}" autoplay loop></audio>`:''}</div>`;
+}
+function olStoryPlay(){const a=document.getElementById('sv-aud');if(a){a.volume=.85;a.play().catch(()=>{});}}
+function olAskTrim(file){return new Promise((res,rej)=>{
+ const url=URL.createObjectURL(file),root=document.createElement('div');root.className='cm-ov';
+ root.innerHTML=`<div class="cm-sheet"><b class="cm-t">✂️ Couper la vidéo ?</b><video src="${url}" playsinline controls style="width:100%;max-height:34vh;background:#000;border-radius:12px"></video><small id="t-l" style="color:var(--muted)"></small><label>Début<input type="range" id="t-s" min="0" max="0" step="0.1" value="0" style="width:100%"></label><label>Fin<input type="range" id="t-e" min="0" max="0" step="0.1" value="0" style="width:100%"></label><button class="cm-b primary" data-r="go">Publier</button><button class="cm-b ghost" data-r="x">Annuler</button></div>`;
+ document.body.appendChild(root);
+ const get=olBindTrim(root.querySelector('video'),root.querySelector('#t-s'),root.querySelector('#t-e'),root.querySelector('#t-l'));
+ root.addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(!b)return;const t=get();root.remove();URL.revokeObjectURL(url);if(b.dataset.r==='x')rej(new Error('Publication annulée.'));else res(t);});
+});}
+(function olGuide(){
+ const STEPS=[
+  {i:'👋',t:'Bienvenue sur OtakuLink',d:'Le réseau des fans d’anime et de manga : 🔎 Amis · 💘 Rencontres · 👥 Communauté · 💬 Messages · 📸 Stories · ✨ Otaku+.'},
+  {i:'🔔',t:'Active les notifications',d:'Reçois une alerte sur ton téléphone pour chaque message, commentaire ou demande d’ami.',b:'Activer les notifications',f:async()=>{try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission();if('Notification' in window&&Notification.permission==='granted'){state.settings.notifications=true;localStorage.setItem('otakulink_settings',JSON.stringify(state.settings));if(window.olPushSync)await window.olPushSync(true);}else toast('Autorise les notifications dans les réglages du téléphone.');}catch(_){}}},
+  {i:'👤',t:'Complète ton profil',d:'Ajoute une photo, une bio et tes animes préférés pour que les autres te trouvent.',b:'Modifier mon profil',f:()=>{go('profil');setTimeout(()=>document.getElementById('edit-profile')?.click(),700);}},
+  {i:'🤝',t:'Tes demandes d’amis',d:'Accepte ou refuse les invitations reçues dans l’onglet Connexions.',b:'Voir mes demandes',f:()=>go('connexions')},
+  {i:'✨',t:'Rejoins Otaku+',d:'Quiz, défis du jour, invocations… Gagne des XP, monte de niveau et vise le top 5 du classement : récompenses pour les 3 premiers !',b:'Découvrir Otaku+',f:()=>go('otakuplus')}
+ ];
+ function show(key){
+  let n=0;const root=document.createElement('div');root.className='cm-ov';document.body.appendChild(root);
+  const done=()=>{try{localStorage.setItem(key,'1');}catch(_){}root.remove();};
+  const draw=()=>{const st=STEPS[n],last=n===STEPS.length-1;
+   root.innerHTML=`<div class="cm-sheet"><div class="gd-dots">${STEPS.map((_,k)=>`<i class="${k===n?'on':''}"></i>`).join('')}</div><div class="gd-ic">${st.i}</div><b class="gd-t">${st.t}</b><p class="gd-d">${st.d}</p>${st.b?`<button class="cm-b primary" data-g="act">${st.b}</button>`:''}<button class="cm-b ${st.b?'ghost':'primary'}" data-g="next">${last?'Terminer':'Suivant'}</button><button class="cm-b ghost" data-g="skip" style="border:none">Passer le guide</button></div>`;};
+  root.addEventListener('click',async e=>{const b=e.target.closest('[data-g]');if(!b)return;const g=b.dataset.g;
+   if(g==='skip'){done();return;}
+   if(g==='act'){const f=STEPS[n].f;if(n===1){await f();n++;draw();return;}done();f();return;}
+   if(n<STEPS.length-1){n++;draw();}else done();});
+  draw();
+ }
+ const t=setInterval(()=>{if(!state.user||!state.profile)return;clearInterval(t);const key='ol_guide_v1_'+state.user.id;try{if(localStorage.getItem(key))return;}catch(_){return;}setTimeout(()=>show(key),1500);},2000);
 })();
 </script>
 
@@ -4079,6 +4237,59 @@ decorate();
  });
 })();
 </script>
+<style id="v2-style">
+/* Médias du fil : vidéos entières (sous-titres non coupés) */
+video.post-media{object-fit:contain;background:#000;max-height:72vh}
+img.post-media{max-height:460px}
+/* Commentaires : les miens sont cliquables */
+.post-comment.mine{cursor:pointer;border-left:3px solid var(--cyan);padding-left:10px}
+.post-comment.mine:active{background:rgba(0,229,255,.10)}
+.cm-ov{position:fixed;inset:0;z-index:100000;background:rgba(0,6,20,.72);display:flex;align-items:flex-end;justify-content:center}
+.cm-sheet{width:100%;max-width:520px;background:var(--card2,#0b2045);border:1px solid var(--line);border-radius:22px 22px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));display:grid;gap:10px;animation:cmUp .18s ease-out}
+@keyframes cmUp{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.cm-t{font-size:16px}.cm-q{margin:0;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.06);color:var(--muted);font-size:14px;overflow-wrap:anywhere;max-height:120px;overflow:auto}
+.cm-b{padding:13px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--text);font-weight:700;font-size:15px}
+.cm-b.danger{background:linear-gradient(100deg,#ff2d6f,#ff5a3c);border-color:transparent;color:#fff}
+.cm-b.primary{background:linear-gradient(100deg,#087cff,#00dfff);border-color:transparent;color:#00152c}
+.cm-b.ghost{background:transparent}
+.cm-sheet textarea{width:100%;min-height:96px;resize:vertical;background:rgba(15,27,66,.85);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--text);font-size:16px}
+/* Mes publications */
+.my-post{display:flex;flex-direction:column;overflow:hidden;margin-top:12px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(160deg,rgba(11,32,69,.95),rgba(6,19,45,.95));box-shadow:0 6px 20px rgba(0,0,0,.28)}
+.my-post .mp-media{background:#000;line-height:0}
+.my-post .mp-media img,.my-post .mp-media video{width:100%;max-height:300px;object-fit:contain;display:block;background:#000}
+.my-post .mp-body{padding:12px 14px}
+.my-post .mp-body p{margin:0 0 10px;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+.my-post .mp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.my-post .mp-foot small{color:var(--muted)}
+.my-post .mp-del{padding:8px 12px;border-radius:999px;border:1px solid rgba(255,62,120,.55);background:rgba(255,45,111,.12);color:#ff7aa0;font-weight:700;font-size:13px}
+/* Invocation Otaku */
+.gc-hero{text-align:center}
+.gc-stage{display:grid;place-items:center;min-height:250px;margin:12px 0}
+.gc-card{--c:#8aa4d6;width:190px;min-height:236px;border-radius:20px;border:2px solid var(--c);background:linear-gradient(165deg,#0b2045,#06132d);box-shadow:0 0 22px color-mix(in srgb,var(--c) 55%,transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:14px;position:relative}
+.gc-card .gc-emoji{font-size:64px;line-height:1.1}.gc-card b{font-size:16px}.gc-card small{color:var(--muted)}
+.gc-card em{position:absolute;top:10px;left:0;right:0;font-style:normal;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--c);font-weight:800}
+.gc-card u{text-decoration:none;margin-top:6px;font-size:12px;font-weight:800;color:#00152c;background:var(--c);padding:3px 10px;border-radius:999px}
+.gc-back{font-size:70px;color:var(--muted);opacity:.7}
+.gc-reveal{animation:gcPop .6s cubic-bezier(.2,1.4,.4,1)}
+@keyframes gcPop{0%{transform:scale(.4) rotateY(180deg);opacity:0}100%{transform:none;opacity:1}}
+.r-C{--c:#8aa4d6}.r-R{--c:#00e5ff}.r-SR{--c:#b46bff}.r-SSR{--c:#ffc933}
+.gc-card.r-SSR{animation:gcPop .6s cubic-bezier(.2,1.4,.4,1),gcGlow 1.8s ease-in-out .6s infinite alternate}
+@keyframes gcGlow{from{box-shadow:0 0 18px #ffc93388}to{box-shadow:0 0 44px #ffc933}}
+.gc-bar{height:8px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin:6px 0 12px}.gc-bar i{display:block;height:100%;background:linear-gradient(90deg,#087cff,#00dfff,#ffc933)}
+.gc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.gc-mini{--c:#8aa4d6;border:1px solid var(--c);border-radius:14px;padding:8px 4px;text-align:center;background:rgba(255,255,255,.04);display:flex;flex-direction:column;gap:2px;min-height:96px;justify-content:center}
+.gc-mini span{font-size:26px}.gc-mini b{font-size:11px;line-height:1.15;overflow-wrap:anywhere}.gc-mini small{font-size:10px;color:var(--muted)}
+.gc-mini.lock{border-style:dashed;opacity:.5}
+
+.sv-wrap{position:relative}.sv-wrap video,.sv-wrap img{width:100%;max-height:65vh;object-fit:contain;border-radius:14px;display:block}
+.sv-text{position:absolute;left:10px;right:10px;bottom:14px;text-align:center;padding:8px 12px;border-radius:12px;background:rgba(0,0,0,.6);font-weight:700;overflow-wrap:anywhere}
+.op-prizes{display:flex;flex-wrap:wrap;gap:6px 12px;padding:10px 12px;margin:8px 0 12px;border:1px solid var(--line);border-radius:14px;background:rgba(255,201,51,.07);font-size:13px}.op-prizes b{width:100%}
+.op-rank-row.top1{border-color:#ffc933;background:rgba(255,201,51,.12)}.op-rank-row.top2{border-color:#cfd8e8;background:rgba(207,216,232,.09)}.op-rank-row.top3{border-color:#d9854a;background:rgba(217,133,74,.11)}.op-rank-row.top4,.op-rank-row.top5{border-color:#6aa8ff}
+.op-title{display:block;color:var(--muted);font-size:11px;font-weight:700}
+.gd-dots{display:flex;justify-content:center;gap:6px}.gd-dots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.25)}.gd-dots i.on{background:var(--cyan)}
+.gd-ic{font-size:44px;text-align:center}.gd-t{font-size:18px;text-align:center}.gd-d{margin:0;text-align:center;color:var(--muted);line-height:1.45}
+</style>
+
 </body>
 </html>
 
