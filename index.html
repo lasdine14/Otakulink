@@ -638,6 +638,7 @@ const toast = message => {
   document.body.appendChild(el); setTimeout(()=>el.remove(),3000);
 };
 async function notifyMessage(fromId,rawText){
+  return; /* Plus de notification système pour les nouveaux messages (seulement likes et commentaires). */
   if(!state.settings.notifications)return;
   if(!('Notification' in window)||Notification.permission!=='granted'||!document.hidden)return;
   let who='Nouveau message';
@@ -653,9 +654,9 @@ async function notifyMessage(fromId,rawText){
   try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg){await reg.showNotification(who,opts);return;}}catch(_){}
   try{new Notification(who,opts);}catch(_){}
 }
-async function notifyUser(title,body){
+async function notifyUser(title,body,force){
   if(!state.settings.notifications)return;
-  if(window.__olPushOn)return; /* le push serveur s'en charge (app fermée comprise) */
+  if(window.__olPushOn&&!force)return; /* le push serveur s'en charge (app fermée comprise) */
   if(!('Notification' in window)||Notification.permission!=='granted'||!document.hidden)return;
   const opts={body,icon:'apple-touch-icon.png',badge:'apple-touch-icon.png',tag:'otakulink',renotify:true,vibrate:[120,60,120],data:{url:'./'}};
   try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(reg){await reg.showNotification(title,opts);return;}}catch(_){}
@@ -730,6 +731,7 @@ async function loadProFlags(){
     state.proUntil=(r.data||[]).find(x=>x.id===state.user?.id)?.pro_until||null;state.proReady=true;paintPro();applyPremiumPrefs();
   }catch(e){state.proReady=false;}
   try{const r=await state.client.rpc('is_admin');state.isAdmin=r.data===true;state.adminError=r.error?(r.error.message||'erreur'):(state.isAdmin?'':'Ton compte n’est pas dans la liste des administrateurs.');}catch(e){state.isAdmin=false;state.adminError=String(e?.message||e);}
+  if(state.isAdmin&&state.user&&window.olAdminDelWatch)window.olAdminDelWatch();
   if(state.isAdmin&&state.user){state.proIds.add(state.user.id);state.proMeta=state.proMeta||{};state.proMeta[state.user.id]=state.proMeta[state.user.id]||{t:'',f:'',s:''};paintPro();applyPremiumPrefs();}
   if(state.route==='parametres'&&typeof render.parametres==='function')render.parametres();
 }
@@ -797,7 +799,7 @@ async function openAdminModal(tab='paiements'){
   if(!state.isAdmin)return;
   const root=$('#modal-root');
   root.innerHTML=`<div class="modal" id="modal"><div class="sheet" style="max-width:560px;max-height:90vh;overflow-y:auto"><div class="row"><b style="font-size:19px">🛡️ Administration</b><span class="sp"></span><button class="icon-btn" id="adm-close" aria-label="Fermer">✕</button></div>
-    <div class="row" style="gap:8px;margin:8px 0"><button class="btn sm ${tab==='paiements'?'':'ghost'}" data-adm="paiements">💰 Paiements</button><button class="btn sm ${tab==='signalements'?'':'ghost'}" data-adm="signalements">🚩 Signalements</button></div>
+    <div class="row" style="gap:8px;margin:8px 0"><button class="btn sm ${tab==='paiements'?'':'ghost'}" data-adm="paiements">💰 Paiements</button><button class="btn sm ${tab==='signalements'?'':'ghost'}" data-adm="signalements">🚩 Signalements</button><button class="btn sm ${tab==='suppressions'?'':'ghost'}" data-adm="suppressions">🗑️ Suppressions${window.__olDelCount?' ('+window.__olDelCount+')':''}</button></div>
     <div id="adm-body"><small style="color:var(--muted)">Chargement…</small></div></div></div>`;
   $('#adm-close').onclick=()=>root.innerHTML='';
   $('#modal').onclick=e=>{if(e.target.id==='modal')root.innerHTML='';};
@@ -816,6 +818,18 @@ async function openAdminModal(tab='paiements'){
         b.disabled=true;const {error}=await db.rpc('admin_set_pro_request',{p_id:Number(b.dataset.pay),p_ok:b.dataset.ok==='1'});
         if(error){b.disabled=false;return toast('Erreur : '+error.message);}
         toast(b.dataset.ok==='1'?'Pro activé pour 30 jours 👑':'Demande refusée.');loadProFlags();openAdminModal('paiements');});
+    }else if(tab==='suppressions'){
+      const {data,error}=await db.from('account_deletion_requests').select('id,user_id,pseudo,created_at').eq('statut','attente').order('created_at',{ascending:false});
+      if(error)throw error;
+      window.__olDelCount=(data||[]).length;
+      body.innerHTML=(data||[]).map(r=>`<div class="card" style="margin:10px 0"><div class="row"><b>🗑️ Suppression de compte</b></div>
+        <div style="margin:6px 0;font-size:14px">Membre : <b>${esc(r.pseudo||'—')}</b><br><small style="color:var(--muted)">${new Date(r.created_at).toLocaleString('fr-FR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</small></div>
+        <button class="btn block danger" data-del="${r.id}" data-ok="1">✅ Valider la suppression</button><button class="btn block ghost" style="margin-top:8px" data-del="${r.id}" data-ok="0">Refuser</button></div>`).join('')||'<div class="card" style="text-align:center;color:var(--muted);margin:10px 0">Aucune demande de suppression en attente.</div>';
+      body.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
+        const ok=b.dataset.ok==='1';if(!confirm(ok?'Supprimer définitivement ce compte ? Cette action est irréversible.':'Refuser cette demande ?'))return;
+        b.disabled=true;const {error}=await db.rpc('admin_traiter_suppression_compte',{p_id:Number(b.dataset.del),p_ok:ok});
+        if(error){b.disabled=false;return toast('Erreur : '+error.message);}
+        toast(ok?'Compte supprimé.':'Demande refusée.');openAdminModal('suppressions');});
     }else{
       const {data,error}=await db.from('signalements').select('*').limit(60);
       if(error)throw error;
@@ -1093,7 +1107,7 @@ async function onSignedIn(user) {
   }
   {const md=user.user_metadata||{},upd={};if(md.pays&&!state.profile?.pays)upd.pays=md.pays;if(md.genre&&!state.profile?.genre)upd.genre=md.genre;
    if(Object.keys(upd).length){try{let r=await state.client.from('profiles').update(upd).eq('id',user.id);if(r.error&&upd.pays){r=await state.client.from('profiles').update({pays:upd.pays}).eq('id',user.id);delete upd.genre;}if(!r.error)Object.assign(state.profile,upd);}catch(_){}}}
-  await loadBlocks(); apkClaimXp(); if(!state.rt){state.rt=true;startRealtime();loadProFlags().finally(()=>startPresence());startReadReceipts();state.client.channel('notifications-'+state.user.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications',filter:`destinataire=eq.${state.user.id}`},async p=>{if(p.new.type==='message')return;const actor=p.new.acteur;const {data}=actor?await state.client.from('profiles').select('pseudo').eq('id',actor).maybeSingle():{data:null};const who=data?.pseudo||'Un membre';const isMatch=p.new.type==='match';const msg=p.new.type==='story_reaction'?'a réagi à ta Story':p.new.type==='like'?'a aimé ta publication':p.new.type==='comment'?'a commenté ta publication':p.new.type==='super_like'?'t’a envoyé un Super like ⭐':p.new.type==='parrainage'?'a rejoint OtakuLink grâce à toi · +100 XP 🤝':'a interagi avec toi';if(isMatch){const mt='🎉🎉 Félicitations ! C’est réciproque avec '+who+' ! Vous pouvez discuter.';if(window.__olMatchWith!==actor)toast(mt);notifyUser('OtakuLink',mt);}else{toast('🔔 '+who+' '+msg+'.');notifyUser('OtakuLink',who+' '+msg+'.');}refreshGlobalNotificationCount();}).subscribe();}
+  await loadBlocks(); apkClaimXp(); if(!state.rt){state.rt=true;startRealtime();loadProFlags().finally(()=>startPresence());startReadReceipts();state.client.channel('notifications-'+state.user.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'notifications',filter:`destinataire=eq.${state.user.id}`},async p=>{if(p.new.type==='message')return;const actor=p.new.acteur;const {data}=actor?await state.client.from('profiles').select('pseudo').eq('id',actor).maybeSingle():{data:null};const who=data?.pseudo||'Un membre';const isMatch=p.new.type==='match';const msg=p.new.type==='story_reaction'?'a réagi à ta Story':p.new.type==='like'?'a aimé ta publication':p.new.type==='comment'?'a commenté ta publication':p.new.type==='super_like'?'t’a envoyé un Super like ⭐':p.new.type==='parrainage'?'a rejoint OtakuLink grâce à toi · +100 XP 🤝':'a interagi avec toi';if(isMatch){const mt='🎉🎉 Félicitations ! C’est réciproque avec '+who+' ! Vous pouvez discuter.';if(window.__olMatchWith!==actor)toast(mt);}else{toast('🔔 '+who+' '+msg+'.');if(p.new.type==='like'||p.new.type==='comment')notifyUser('OtakuLink',who+' '+msg+'.');}refreshGlobalNotificationCount();}).subscribe();}
   showApp();
 }
 document.addEventListener('click',async e=>{
@@ -1487,7 +1501,7 @@ render.parametres=async()=>{
     for(const [key,run] of jobs){try{const {data,error}=await run();if(error)exported.notes.push(key+': '+error.message);else exported.data[key]=data;}catch(err){exported.notes.push(key+': '+(err.message||'indisponible'));}}
     const blob=new Blob([JSON.stringify(exported,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='otakulink-mes-donnees-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200);btn.disabled=false;btn.textContent='⬇️ Télécharger mes données';toast('Export préparé. Vérifie le fichier téléchargé.');
   };
-  $('#delete-account').onclick=async()=>{if(prompt('Action définitive. Tape SUPPRIMER pour confirmer :')!=='SUPPRIMER')return;const {error}=await state.client.rpc('supprimer_mon_compte');if(error)return toast(error.message);state.client.removeAllChannels();state.rt=false;await state.client.auth.signOut();state.user=null;state.profile=null;showAuth('welcome');toast('Compte supprimé.');};
+  $('#delete-account').onclick=async()=>{if(!confirm('Envoyer une demande de suppression de ton compte ? Un administrateur devra la valider.'))return;const b=$('#delete-account');b.disabled=true;const {data,error}=await state.client.rpc('demander_suppression_compte');b.disabled=false;if(error)return toast(error.message.includes('demander_suppression_compte')?'Suppression indisponible : exécute le fichier suppression-compte.sql dans Supabase.':error.message);toast(data==='deja'?'Ta demande est déjà en attente de validation.':'Demande envoyée ✅ L’administrateur doit la valider avant la suppression.');};
   $('#logout').onclick=async()=>{state.client.removeAllChannels();state.rt=false;await state.client.auth.signOut();state.user=null;state.profile=null;showAuth('welcome');};
   $('#reset-password').onclick=async()=>{const {error}=await state.client.auth.resetPasswordForEmail(state.user.email,{redirectTo:olSiteUrl()});toast(error?error.message:'Si ton adresse est valide, un lien sera envoyé.');};
 };
@@ -1863,10 +1877,10 @@ async function openStoryComposer(){
  const file=await new Promise(resolve=>{const i=document.createElement('input');i.type='file';i.accept='image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime';i.onchange=()=>resolve(i.files?.[0]||null);i.click();});
  if(!file)return;
  const isVid=file.type.startsWith('video/'),local=URL.createObjectURL(file);let audioFile=null,getTrim=()=>null;
- $('#modal-root').innerHTML=`<div class="modal" id="sc-modal"><div class="sheet" style="max-width:520px"><div class="row"><b>Nouvelle story</b><span class="sp"></span><button class="icon-btn" id="sc-x">✕</button></div>${isVid?`<video id="sc-v" src="${local}" playsinline controls style="width:100%;max-height:36vh;object-fit:contain;border-radius:14px;background:#000"></video>`:`<img src="${local}" alt="" style="width:100%;max-height:36vh;object-fit:contain;border-radius:14px">`}<input id="sc-text" maxlength="120" placeholder="✍️ Écris quelque chose sur ta story…" style="width:100%;margin-top:10px">${isVid?`<div style="margin-top:10px"><small>✂️ Couper : <b id="sc-tl"></b></small><label style="display:block">Début<input type="range" id="sc-s" min="0" max="0" step="0.1" value="0" style="width:100%"></label><label style="display:block">Fin<input type="range" id="sc-e" min="0" max="0" step="0.1" value="0" style="width:100%"></label></div>`:''}<div style="margin-top:10px;display:grid;gap:8px"><button type="button" class="btn ghost sm" id="sc-aud">🎵 Ajouter un son</button><small id="sc-an" style="color:var(--muted)"></small>${isVid?`<label class="row" style="gap:8px"><input type="checkbox" id="sc-keep" checked> Garder le son d’origine</label>`:''}</div><button class="btn" id="sc-go" style="width:100%;margin-top:12px">Publier la story</button></div></div>`;
+ $('#modal-root').innerHTML=`<div class="modal" id="sc-modal"><div class="sheet" style="max-width:520px"><div class="row"><b>Nouvelle story</b><span class="sp"></span><button class="icon-btn" id="sc-x">✕</button></div>${isVid?`<video id="sc-v" src="${local}" playsinline controls style="width:100%;max-height:36vh;object-fit:contain;border-radius:14px;background:#000"></video>`:`<img src="${local}" alt="" style="width:100%;max-height:36vh;object-fit:contain;border-radius:14px">`}<input id="sc-text" maxlength="120" placeholder="✍️ Écris quelque chose sur ta story…" style="width:100%;margin-top:10px">${isVid?`<div style="margin-top:10px"><small>✂️ Couper (durée maximale : 1 minute) : <b id="sc-tl"></b></small><label style="display:block">Début<input type="range" id="sc-s" min="0" max="0" step="0.1" value="0" style="width:100%"></label><label style="display:block">Fin<input type="range" id="sc-e" min="0" max="0" step="0.1" value="0" style="width:100%"></label></div>`:''}<div style="margin-top:10px;display:grid;gap:8px"><button type="button" class="btn ghost sm" id="sc-aud">🎵 Ajouter un son</button><small id="sc-an" style="color:var(--muted)"></small>${isVid?`<label class="row" style="gap:8px"><input type="checkbox" id="sc-keep" checked> Garder le son d’origine</label>`:''}</div><button class="btn" id="sc-go" style="width:100%;margin-top:12px">Publier la story</button></div></div>`;
  const close=()=>{$('#modal-root').innerHTML='';URL.revokeObjectURL(local);};
  $('#sc-x').onclick=close;
- if(isVid)getTrim=olBindTrim($('#sc-v'),$('#sc-s'),$('#sc-e'),$('#sc-tl'));
+ if(isVid)getTrim=olBindTrim($('#sc-v'),$('#sc-s'),$('#sc-e'),$('#sc-tl'),60);
  $('#sc-aud').onclick=()=>{const i=document.createElement('input');i.type='file';i.accept='audio/*';i.onchange=()=>{const f=i.files?.[0];if(!f)return;if(f.size>10*1024*1024)return toast('Son trop lourd : maximum 10 Mo.');audioFile=f;$('#sc-an').textContent='🎵 '+f.name;const k=$('#sc-keep');if(k)k.checked=false;};i.click();};
  $('#sc-go').onclick=async()=>{
   const btn=$('#sc-go');btn.disabled=true;btn.textContent='Publication…';
@@ -3804,13 +3818,13 @@ function olRecoveryForm(){
 
 /* ===== v3 : stories (texte/son/coupe), coupe des vidéos de publication, guide d'accueil ===== */
 function olFmtT(t){t=Math.max(0,Number(t)||0);return Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');}
-function olBindTrim(v,sEl,eEl,lbl){
- let dur=0;
- const upd=()=>{let s=Number(sEl.value),e=Number(eEl.value);if(e-s<1){if(document.activeElement===sEl){s=Math.max(0,e-1);sEl.value=s;}else{e=Math.min(dur,s+1);eEl.value=e;}}lbl.textContent=olFmtT(s)+' → '+olFmtT(e)+' ('+Math.round(e-s)+' s)';};
- const init=()=>{dur=v.duration||0;if(!isFinite(dur)||!dur)return;sEl.max=eEl.max=dur;sEl.value=0;eEl.value=dur;upd();};
+function olBindTrim(v,sEl,eEl,lbl,max){
+ let dur=0,who=null;const MX=Number(max)||0;
+ const upd=()=>{let s=Number(sEl.value),e=Number(eEl.value);if(e-s<1){if(document.activeElement===sEl){s=Math.max(0,e-1);sEl.value=s;}else{e=Math.min(dur,s+1);eEl.value=e;}}if(MX&&e-s>MX){if(who===sEl){e=Math.min(dur,s+MX);eEl.value=e;}else{s=Math.max(0,e-MX);sEl.value=s;}}lbl.textContent=olFmtT(s)+' → '+olFmtT(e)+' ('+Math.round(e-s)+' s)';};
+ const init=()=>{dur=v.duration||0;if(!isFinite(dur)||!dur)return;sEl.max=eEl.max=dur;sEl.value=0;eEl.value=MX?Math.min(dur,MX):dur;upd();};
  v.addEventListener('loadedmetadata',init);if(v.readyState>=1)init();
- sEl.oninput=()=>{upd();try{v.currentTime=Number(sEl.value);}catch(_){}};
- eEl.oninput=()=>{upd();try{v.currentTime=Math.max(0,Number(eEl.value)-1);}catch(_){}};
+ sEl.oninput=()=>{who=sEl;upd();try{v.currentTime=Number(sEl.value);}catch(_){}};
+ eEl.oninput=()=>{who=eEl;upd();try{v.currentTime=Math.max(0,Number(eEl.value)-1);}catch(_){}};
  v.addEventListener('timeupdate',()=>{if(dur&&v.currentTime>=Number(eEl.value)-0.05){v.pause();try{v.currentTime=Number(sEl.value);}catch(_){}}});
  return ()=>{const s=Number(sEl.value),e=Number(eEl.value);if(!dur||(s<0.3&&e>dur-0.3))return null;return {s:+s.toFixed(1),e:+e.toFixed(1)};};
 }
@@ -3821,12 +3835,20 @@ async function olUploadAudio(file){
  if(error)throw new Error('Envoi du son impossible : '+error.message+' (exécute audio-bucket.sql dans Supabase).');
  return state.client.storage.from('otakulink-media').getPublicUrl(path).data.publicUrl;
 }
-function olStoryUnpack(u){u=String(u||'');const i=u.indexOf('#');if(i<0)return {src:u,meta:{}};const h=new URLSearchParams(u.slice(i+1));let meta={};try{meta=JSON.parse(h.get('olx')||'{}')||{};}catch(_){}const t=h.get('t');return {src:u.slice(0,i)+(t?'#t='+t:''),meta};}
+function olStoryUnpack(u){u=String(u||'');const i=u.indexOf('#');if(i<0)return {src:u,base:u,tr:null,meta:{}};const h=new URLSearchParams(u.slice(i+1));let meta={};try{meta=JSON.parse(h.get('olx')||'{}')||{};}catch(_){}const t=h.get('t');let tr=null;if(t){const p=t.split(',').map(Number);if(isFinite(p[0]))tr=[p[0],isFinite(p[1])?p[1]:0];}return {src:u.slice(0,i)+(t?'#t='+t:''),base:u.slice(0,i),tr,meta};}
 function olStoryMedia(x){
  const u=olStoryUnpack(x.media_url),m=u.meta,aud=m.a?safeImageUrl(m.a):'';
- const media=x.media_type==='video'?`<video src="${esc(u.src)}" controls autoplay playsinline ${m.m?'muted':''}></video>`:`<img src="${esc(u.src)}" alt="Story">`;
+ let vsrc=u.src,vend='';if(x.media_type==='video'){const st=u.tr?u.tr[0]:0;let en=u.tr&&u.tr[1]>0?u.tr[1]:st+60;en=Math.min(en,st+60);vsrc=u.base+'#t='+st+','+en;vend=` data-end="${en}"`;}
+ const media=x.media_type==='video'?`<video src="${esc(vsrc)}"${vend} controls autoplay playsinline ${m.m?'muted':''}></video>`:`<img src="${esc(u.src)}" alt="Story">`;
  return `<div class="sv-wrap">${media}${m.x?`<div class="sv-text">${esc(String(m.x).slice(0,120))}</div>`:''}${aud?`<audio id="sv-aud" src="${esc(aud)}" autoplay loop></audio>`:''}</div>`;
 }
+document.addEventListener('timeupdate',e=>{const v=e.target;if(v&&v.matches&&v.matches('.sv-wrap video[data-end]')&&v.currentTime>=Number(v.dataset.end)-0.05)v.pause();},true);
+window.olAdminDelWatch=async function(){
+ if(!state.client||!state.user||window.__olDelWatch===state.user.id)return;window.__olDelWatch=state.user.id;
+ const alertMe=async(fresh)=>{try{const {count,error}=await state.client.from('account_deletion_requests').select('id',{count:'exact',head:true}).eq('statut','attente');if(error)return;window.__olDelCount=count||0;if(count){const t='🗑️ '+count+' demande'+(count>1?'s':'')+' de suppression de compte à valider (Administration)';toast(t);if(fresh)notifyUser('OtakuLink',t,true);}}catch(_){}};
+ alertMe(false);
+ try{state.client.channel('del-req-'+state.user.id).on('postgres_changes',{event:'INSERT',schema:'public',table:'account_deletion_requests'},p=>{const n=p.new&&p.new.pseudo?p.new.pseudo:'Un membre';window.__olDelCount=(window.__olDelCount||0)+1;toast('🗑️ '+n+' demande la suppression de son compte');notifyUser('OtakuLink',n+' demande la suppression de son compte.',true);}).subscribe();}catch(_){}
+};
 function olStoryPlay(){const a=document.getElementById('sv-aud');if(a){a.volume=.85;a.play().catch(()=>{});}}
 function olAskTrim(file){return new Promise((res,rej)=>{
  const url=URL.createObjectURL(file),root=document.createElement('div');root.className='cm-ov';
@@ -3838,7 +3860,7 @@ function olAskTrim(file){return new Promise((res,rej)=>{
 (function olGuide(){
  const STEPS=[
   {i:'👋',t:'Bienvenue sur OtakuLink',d:'Le réseau des fans d’anime et de manga : 🔎 Amis · 💘 Rencontres · 👥 Communauté · 💬 Messages · 📸 Stories · ✨ Otaku+.'},
-  {i:'🔔',t:'Active les notifications',d:'Reçois une alerte sur ton téléphone pour chaque message, commentaire ou demande d’ami.',b:'Activer les notifications',f:async()=>{try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission();if('Notification' in window&&Notification.permission==='granted'){state.settings.notifications=true;localStorage.setItem('otakulink_settings',JSON.stringify(state.settings));if(window.olPushSync)await window.olPushSync(true);}else toast('Autorise les notifications dans les réglages du téléphone.');}catch(_){}}},
+  {i:'🔔',t:'Active les notifications',d:'Reçois une alerte sur ton téléphone quand quelqu’un aime ou commente ta publication.',b:'Activer les notifications',f:async()=>{try{if('Notification' in window&&Notification.permission==='default')await Notification.requestPermission();if('Notification' in window&&Notification.permission==='granted'){state.settings.notifications=true;localStorage.setItem('otakulink_settings',JSON.stringify(state.settings));if(window.olPushSync)await window.olPushSync(true);}else toast('Autorise les notifications dans les réglages du téléphone.');}catch(_){}}},
   {i:'👤',t:'Complète ton profil',d:'Ajoute une photo, une bio et tes animes préférés pour que les autres te trouvent.',b:'Modifier mon profil',f:()=>{go('profil');setTimeout(()=>document.getElementById('edit-profile')?.click(),700);}},
   {i:'🤝',t:'Tes demandes d’amis',d:'Accepte ou refuse les invitations reçues dans l’onglet Connexions.',b:'Voir mes demandes',f:()=>go('connexions')},
   {i:'✨',t:'Rejoins Otaku+',d:'Quiz, défis du jour, invocations… Gagne des XP, monte de niveau et vise le top 5 du classement : récompenses pour les 3 premiers !',b:'Découvrir Otaku+',f:()=>go('otakuplus')}
@@ -4281,8 +4303,8 @@ img.post-media{max-height:460px}
 .gc-mini span{font-size:26px}.gc-mini b{font-size:11px;line-height:1.15;overflow-wrap:anywhere}.gc-mini small{font-size:10px;color:var(--muted)}
 .gc-mini.lock{border-style:dashed;opacity:.5}
 
-.sv-wrap{position:relative}.sv-wrap video,.sv-wrap img{width:100%;max-height:65vh;object-fit:contain;border-radius:14px;display:block}
-.sv-text{position:absolute;left:10px;right:10px;bottom:14px;text-align:center;padding:8px 12px;border-radius:12px;background:rgba(0,0,0,.6);font-weight:700;overflow-wrap:anywhere}
+.sv-wrap{position:relative}.sv-wrap video,.sv-wrap img{width:100%;max-height:56vh;object-fit:contain;border-radius:14px;display:block}
+.sv-text{position:static;margin-top:8px;text-align:center;padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.07);font-weight:700;overflow-wrap:anywhere}
 .op-prizes{display:flex;flex-wrap:wrap;gap:6px 12px;padding:10px 12px;margin:8px 0 12px;border:1px solid var(--line);border-radius:14px;background:rgba(255,201,51,.07);font-size:13px}.op-prizes b{width:100%}
 .op-rank-row.top1{border-color:#ffc933;background:rgba(255,201,51,.12)}.op-rank-row.top2{border-color:#cfd8e8;background:rgba(207,216,232,.09)}.op-rank-row.top3{border-color:#d9854a;background:rgba(217,133,74,.11)}.op-rank-row.top4,.op-rank-row.top5{border-color:#6aa8ff}
 .op-title{display:block;color:var(--muted);font-size:11px;font-weight:700}
